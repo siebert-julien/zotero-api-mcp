@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import getpass
 import json
+import logging
 import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 CONFIG_DIR = Path.home() / ".config" / "zotero-api-mcp"
 CONFIG_PATH = CONFIG_DIR / "config.json"
@@ -81,7 +84,7 @@ def get_config() -> Config:
                 data = json.load(f)
             config = Config.from_dict(data)
         except (json.JSONDecodeError, OSError):
-            pass
+            logger.warning("Failed to load config from %s, using defaults", CONFIG_PATH, exc_info=True)
 
     # Env var overrides
     if env_key := os.getenv("ZOTERO_API_KEY"):

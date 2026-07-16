@@ -7,7 +7,7 @@ from typing import Any
 from zotero_api_mcp.client import get_zotero_client, paginate
 
 
-def _format_item(item: dict, index: int | None = None) -> dict[str, Any]:
+def _format_item(item: dict) -> dict[str, Any]:
     """Format a Zotero item into a clean dict for MCP responses."""
     data = item.get("data", {})
     return {
@@ -83,7 +83,7 @@ def register_search_tools(mcp) -> None:
         return {
             "query": query,
             "total": len(items),
-            "results": [_format_item(item, i + 1) for i, item in enumerate(items)],
+            "results": [_format_item(item) for item in items],
         }
 
     @mcp.tool()
@@ -181,7 +181,7 @@ def register_search_tools(mcp) -> None:
         return {
             "collection_key": collection_key,
             "total": len(items),
-            "results": [_format_item(item, i + 1) for i, item in enumerate(items)],
+            "results": [_format_item(item) for item in items],
         }
 
     @mcp.tool()
@@ -219,7 +219,7 @@ def register_search_tools(mcp) -> None:
 
         return {
             "total": len(items),
-            "results": [_format_item(item, i + 1) for i, item in enumerate(items)],
+            "results": [_format_item(item) for item in items],
         }
 
     @mcp.tool()

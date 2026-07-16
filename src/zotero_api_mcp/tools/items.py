@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 import requests
 
 from zotero_api_mcp.client import get_zotero_client
+
+logger = logging.getLogger(__name__)
 
 
 def _normalize_doi(doi: str) -> str:
@@ -31,7 +34,7 @@ def _fetch_crossref(doi: str) -> dict[str, Any] | None:
         if resp.status_code == 200:
             return resp.json().get("message", {})
     except Exception:
-        pass
+        logger.warning("CrossRef fetch failed for DOI: %s", doi, exc_info=True)
     return None
 
 
@@ -117,7 +120,7 @@ def register_item_tools(mcp) -> None:
             try:
                 zot.addto_collection(collection_key, created_key)
             except Exception:
-                pass
+                logger.warning("Failed to add item %s to collection %s", created_key, collection_key, exc_info=True)
 
         return {
             "success": True,
@@ -205,7 +208,7 @@ def register_item_tools(mcp) -> None:
             try:
                 zot.addto_collection(collection_key, created_key)
             except Exception:
-                pass
+                logger.warning("Failed to add item %s to collection %s", created_key, collection_key, exc_info=True)
 
         return {
             "success": True,
@@ -248,6 +251,7 @@ def register_item_tools(mcp) -> None:
         # Fetch authors
         creators = []
         for author_ref in data.get("authors", []):
+            author_key = ""
             try:
                 author_key = author_ref.get("key", "")
                 if author_key:
@@ -261,7 +265,7 @@ def register_item_tools(mcp) -> None:
                         else:
                             creators.append({"creatorType": "author", "name": name})
             except Exception:
-                pass
+                logger.warning("Failed to fetch author %s from OpenLibrary", author_key, exc_info=True)
 
         template = {
             "itemType": "book",
@@ -317,10 +321,19 @@ def register_item_tools(mcp) -> None:
             item["data"]["extra"] = extra
 
         result = zot.update_item(item)
+        updated = []
+        if title:
+            updated.append("title")
+        if abstract:
+            updated.append("abstract")
+        if date:
+            updated.append("date")
+        if extra:
+            updated.append("extra")
         return {
             "success": bool(result),
             "item_key": item_key,
-            "updated_fields": [f for f in ["title", "abstract", "date", "extra"] if locals().get(f)],
+            "updated_fields": updated,
         }
 
     @mcp.tool()
