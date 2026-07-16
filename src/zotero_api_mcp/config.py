@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     library_id: str = ""
     api_key: SecretStr = SecretStr("")
     library_type: str = "user"  # "user" or "group"
-    local_mode: bool = False
+    local_mode: bool = Field(default=False, validation_alias="ZOTERO_LOCAL")
     local_endpoint: str = "http://localhost:23119"
     default_timeout: int = 15
 

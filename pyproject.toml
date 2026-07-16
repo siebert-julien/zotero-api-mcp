@@ -40,5 +40,11 @@ Issues = "https://github.com/siebert-julien/zotero-api-mcp/issues"
 [project.scripts]
 zotero-api-mcp = "zotero_api_mcp.cli:main"
 
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/zotero_api_mcp"]
