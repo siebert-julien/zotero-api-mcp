@@ -112,7 +112,7 @@ You'll need a Zotero API key from https://www.zotero.org/settings/keys and your 
 | Attachment management | ✅ | ❌ | ❌ | ❌ |
 | Local API (no key) | ✅ | ❌ | ✅ | ❌ |
 | Semantic search / AI | ❌ | ❌ | ❌ | ✅ |
-| Dependencies | 5 | 4 | 9 | 97 |
+| Dependencies | 6 | 4 | 9 | 97 |
 
 ## License
 
