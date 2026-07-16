@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from zotero_api_mcp.constants import ItemType, _err, _ok
+from zotero_api_mcp.constants import ItemType, _err, _ok, is_valid_key
 from zotero_api_mcp.tools.items import _crossref_to_zotero, _normalize_doi
 from zotero_api_mcp.tools.search import _format_creators, _format_item
 
@@ -24,6 +24,26 @@ def test_err():
         "status": "error",
         "message": "something went wrong",
     }
+
+
+# ── is_valid_key ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    "key, expected",
+    [
+        ("ABC12345", True),
+        ("00000000", True),
+        ("ZZZZ9999", True),
+        ("abc12345", False),   # lowercase
+        ("ABC1234", False),    # too short
+        ("ABC123456", False),  # too long
+        ("ABC-1234", False),   # hyphen
+        ("", False),
+        ("ABC 1234", False),   # space
+    ],
+)
+def test_is_valid_key(key, expected):
+    assert is_valid_key(key) == expected
 
 
 # ── _normalize_doi ──────────────────────────────────────────────────────────

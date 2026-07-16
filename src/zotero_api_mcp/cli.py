@@ -74,7 +74,9 @@ def main() -> None:
     setup_parser.set_defaults(func=cmd_setup)
 
     # status
-    status_parser = subparsers.add_parser("status", help="Show configuration and connection status")
+    status_parser = subparsers.add_parser(
+        "status", help="Show configuration and connection status"
+    )
     status_parser.set_defaults(func=cmd_status)
 
     args = parser.parse_args()

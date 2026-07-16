@@ -17,6 +17,8 @@ from zotero_api_mcp.tools.collections import register_collection_tools
 from zotero_api_mcp.tools.items import register_item_tools
 from zotero_api_mcp.tools.search import register_search_tools
 
+from tests.conftest import MockMCP
+
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
 TEST_COLLECTION_NAME = "MCP Test"
@@ -63,29 +65,17 @@ def _cleanup(zot: zotero.Zotero, item_key: str, collection_key: str) -> None:
 
 # ── Tool registry ───────────────────────────────────────────────────────────
 
-class _MockMCP:
-    """Minimal mock that captures tool functions from registration."""
-    def __init__(self):
-        self._tools = {}
-
-    def tool(self):
-        def decorator(fn):
-            self._tools[fn.__name__] = fn
-            return fn
-        return decorator
-
-
-_mcp = _MockMCP()
+_mcp = MockMCP()
 register_search_tools(_mcp)
 register_item_tools(_mcp)
 register_collection_tools(_mcp)
 
 # Expose tool functions for direct calling in tests
-zotero_add_by_arxiv = _mcp._tools["zotero_add_by_arxiv"]
-zotero_create_collection = _mcp._tools["zotero_create_collection"]
-zotero_add_to_collection = _mcp._tools["zotero_add_to_collection"]
-zotero_search_items = _mcp._tools["zotero_search_items"]
-zotero_get_item = _mcp._tools["zotero_get_item"]
+zotero_add_by_arxiv = _mcp.tools["zotero_add_by_arxiv"]
+zotero_create_collection = _mcp.tools["zotero_create_collection"]
+zotero_add_to_collection = _mcp.tools["zotero_add_to_collection"]
+zotero_search_items = _mcp.tools["zotero_search_items"]
+zotero_get_item = _mcp.tools["zotero_get_item"]
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────

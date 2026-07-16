@@ -6,25 +6,49 @@ import logging
 from typing import Any
 
 from pyzotero import zotero
+from requests.exceptions import RequestException
+from tenacity import (
+    retry,
+    stop_after_attempt,
+    wait_exponential,
+    retry_if_exception_type,
+)
 
 from zotero_api_mcp.config import Settings
+from zotero_api_mcp.constants import (
+    ZoteroAPIError,
+    DEFAULT_PAGE_SIZE,
+    MAX_RETRY_ATTEMPTS,
+    RETRY_WAIT_MIN,
+    RETRY_WAIT_MAX,
+)
 
 logger = logging.getLogger(__name__)
 
 
 def get_web_client(settings: Settings) -> zotero.Zotero:
-    """Create a Zotero client for the web API."""
-    api_key = settings.api_key.get_secret_value()
-    if not api_key or not settings.library_id:
-        raise ValueError(
-            "ZOTERO_API_KEY and ZOTERO_LIBRARY_ID are required for web API mode. "
-            "Run 'zotero-api-mcp setup' to configure."
+    """Create a Zotero client for the web API.
+
+    Note: API key is accessed once and never logged.
+    """
+    try:
+        api_key = settings.api_key.get_secret_value()
+        if not api_key or not settings.library_id:
+            logger.error("Missing required credentials for web API")
+            raise ValueError(
+                "ZOTERO_API_KEY and ZOTERO_LIBRARY_ID are required for web API mode. "
+                "Run 'zotero-api-mcp setup' to configure."
+            )
+        logger.debug("Creating web API client for library %s", settings.library_id)
+        return zotero.Zotero(
+            library_id=settings.library_id,
+            library_type=settings.library_type,
+            api_key=api_key,
         )
-    return zotero.Zotero(
-        library_id=settings.library_id,
-        library_type=settings.library_type,
-        api_key=api_key,
-    )
+    except Exception as e:
+        # Log error without exposing sensitive data
+        logger.error("Failed to create web client: %s", type(e).__name__)
+        raise
 
 
 def get_local_client() -> zotero.Zotero:
@@ -51,35 +75,62 @@ def get_zotero_client() -> zotero.Zotero:
     return get_web_client(settings)
 
 
-def paginate(zot: zotero.Zotero, method_name: str, *args, max_items: int | None = None, **kwargs) -> list[dict[str, Any]]:
+@retry(
+    retry=retry_if_exception_type((RequestException, ConnectionError, ZoteroAPIError)),
+    stop=stop_after_attempt(MAX_RETRY_ATTEMPTS),
+    wait=wait_exponential(multiplier=1, min=RETRY_WAIT_MIN, max=RETRY_WAIT_MAX),
+    reraise=True,
+)
+def paginate(
+    zot: zotero.Zotero, method_name: str, *args, max_items: int | None = None, **kwargs
+) -> list[dict[str, Any]]:
     """Fetch all results from a pyzotero method using manual pagination.
 
     Avoids zot.everything() which can cause issues in MCP contexts.
+
+    Args:
+        zot: Zotero client instance
+        method_name: Name of the pyzotero method to call
+        *args: Positional arguments to pass to the method
+        max_items: Maximum number of items to fetch (None for unlimited)
+        **kwargs: Keyword arguments to pass to the method
+
+    Returns:
+        List of Zotero items
+
+    Raises:
+        ZoteroAPIError: If the API request fails after retries
     """
-    method = getattr(zot, method_name)
-    items: list[dict[str, Any]] = []
-    start = 0
-    page_size = 100
+    try:
+        method = getattr(zot, method_name)
+        items: list[dict[str, Any]] = []
+        start = 0
+        page_size = DEFAULT_PAGE_SIZE
 
-    while True:
-        batch = method(*args, start=start, limit=page_size, **kwargs)
-        if not batch:
-            break
-        items.extend(batch)
-        if len(batch) < page_size:
-            break
-        start += page_size
-        if max_items and len(items) >= max_items:
-            items = items[:max_items]
-            break
+        while True:
+            batch = method(*args, start=start, limit=page_size, **kwargs)
+            if not batch:
+                break
+            items.extend(batch)
+            if len(batch) < page_size:
+                break
+            start += page_size
+            if max_items and len(items) >= max_items:
+                items = items[:max_items]
+                break
 
-    return items
+        return items
+    except Exception as e:
+        logger.error(
+            "Pagination failed for method %s: %s", method_name, str(e), exc_info=True
+        )
+        raise ZoteroAPIError(f"Failed to fetch items via {method_name}: {e}") from e
 
 
 def check_connection() -> dict[str, Any]:
     """Check if the Zotero connection is working."""
+    settings = Settings()
     try:
-        settings = Settings()
         zot = get_zotero_client()
         items = zot.items(limit=1)
         return {
@@ -88,7 +139,6 @@ def check_connection() -> dict[str, Any]:
             "item_count": len(items),
         }
     except Exception as e:
-        settings = Settings()
         return {
             "connected": False,
             "mode": "local" if settings.local_mode else "web",

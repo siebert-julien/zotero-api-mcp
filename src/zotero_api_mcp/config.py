@@ -1,38 +1,32 @@
-"""Configuration management for zotero-api-mcp."""
+"""Configuration management for zotero-api-mcp.
+
+All configuration is read from environment variables (ZOTERO_* prefix) and/or
+a .env file. No config files are written to disk — MCP clients configure the
+server via environment variables in mcp.json or the .env file.
+"""
 
 from __future__ import annotations
 
 import getpass
 import logging
-import os
 import sys
-from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-CONFIG_DIR = Path.home() / ".config" / "zotero-api-mcp"
-CONFIG_PATH = CONFIG_DIR / "config.json"
-
-
-def _restrict_permissions(path: Path) -> None:
-    """Set restrictive permissions on a file or directory."""
-    try:
-        if sys.platform == "win32":
-            import ctypes
-            ctypes.windll.kernel32.SetFileAttributesW(
-                str(path), 0x02  # FILE_ATTRIBUTE_HIDDEN
-            )
-        else:
-            os.chmod(path, 0o600 if path.is_file() else 0o700)
-    except OSError:
-        pass
-
 
 class Settings(BaseSettings):
-    """Zotero API MCP configuration loaded from env vars and .env file."""
+    """Zotero API MCP configuration loaded from env vars and .env file.
+
+    Environment variables (all prefixed with ZOTERO_):
+        ZOTERO_API_KEY       — Web API key (from zotero.org/settings/keys)
+        ZOTERO_LIBRARY_ID    — User or group library ID
+        ZOTERO_LIBRARY_TYPE  — "user" or "group" (default: user)
+        ZOTERO_LOCAL         — Set to "true"/"1" for local read-only mode
+        ZOTERO_LOCAL_ENDPOINT— Local API URL (default: http://localhost:23119)
+    """
 
     model_config = SettingsConfigDict(env_prefix="ZOTERO_", env_file=".env")
 
@@ -43,6 +37,26 @@ class Settings(BaseSettings):
     local_endpoint: str = "http://localhost:23119"
     default_timeout: int = 15
 
+    @field_validator("library_type")
+    @classmethod
+    def validate_library_type(cls, v: str) -> str:
+        """Validate library_type is either 'user' or 'group'."""
+        if v not in ("user", "group"):
+            logger.warning("Invalid library_type '%s', defaulting to 'user'", v)
+            return "user"
+        return v
+
+    @field_validator("local_endpoint")
+    @classmethod
+    def validate_local_endpoint(cls, v: str) -> str:
+        """Validate local_endpoint is a valid URL."""
+        if not v.startswith(("http://", "https://")):
+            logger.warning(
+                "Invalid local_endpoint '%s', must start with http:// or https://", v
+            )
+            return "http://localhost:23119"
+        return v
+
     @property
     def is_configured(self) -> bool:
         """Check if enough config is present to connect."""
@@ -50,31 +64,16 @@ class Settings(BaseSettings):
             return True
         return bool(self.api_key.get_secret_value() and self.library_id)
 
-    def to_dict(self) -> dict:
-        return {
-            "api_key": self.api_key.get_secret_value(),
-            "library_id": self.library_id,
-            "library_type": self.library_type,
-            "local_mode": self.local_mode,
-            "local_endpoint": self.local_endpoint,
-        }
-
-
-def save_config(settings: Settings) -> None:
-    """Save configuration to file with restrictive permissions."""
-    import json
-
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    _restrict_permissions(CONFIG_DIR)
-
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(settings.to_dict(), f, indent=2)
-
-    _restrict_permissions(CONFIG_PATH)
-
 
 def setup_wizard() -> None:
-    """Interactive setup wizard for configuring zotero-api-mcp."""
+    """Interactive setup wizard that writes a .env file.
+
+    The .env file is read automatically by pydantic-settings on next startup.
+    MCP clients can also set these variables directly in mcp.json.
+    """
+    from pathlib import Path
+
+    env_path = Path(".env")
     print("=== zotero-api-mcp Setup ===\n")
 
     print("How do you want to connect to Zotero?\n")
@@ -83,8 +82,11 @@ def setup_wizard() -> None:
 
     choice = input("Choose [1/2] (default: 1): ").strip() or "1"
 
+    lines: list[str] = []
+
     if choice == "2":
-        settings = Settings(local_mode=True)
+        lines.append("# zotero-api-mcp configuration (local mode)")
+        lines.append("ZOTERO_LOCAL=true")
         print("\nLocal mode selected. Make sure Zotero is running with")
         print("'Allow other applications to access Zotero' enabled in Preferences.")
     else:
@@ -100,24 +102,26 @@ def setup_wizard() -> None:
             print("Error: Library ID is required.")
             sys.exit(1)
 
-        lib_type = input("Library type [user/group] (default: user): ").strip() or "user"
+        lib_type = (
+            input("Library type [user/group] (default: user): ").strip() or "user"
+        )
         if lib_type not in ("user", "group"):
             print("Error: Library type must be 'user' or 'group'.")
             sys.exit(1)
 
-        settings = Settings(
-            api_key=SecretStr(api_key),
-            library_id=library_id,
-            library_type=lib_type,
-        )
+        lines.append("# zotero-api-mcp configuration")
+        lines.append(f"ZOTERO_API_KEY={api_key}")
+        lines.append(f"ZOTERO_LIBRARY_ID={library_id}")
+        lines.append(f"ZOTERO_LIBRARY_TYPE={lib_type}")
 
-    save_config(settings)
-    print(f"\nConfiguration saved to {CONFIG_PATH}")
-    api_display = settings.api_key.get_secret_value()
-    if api_display and len(api_display) > 8:
-        api_display = api_display[:4] + "..." + api_display[-4:]
-    else:
-        api_display = "(not set)"
-    print(f"API Key: {api_display}")
-    print(f"Library: {settings.library_id or '(local mode)'}")
-    print(f"Mode: {'local' if settings.local_mode else 'web'}")
+        # Show redacted key for confirmation
+        display = api_key
+        if len(display) > 8:
+            display = display[:4] + "..." + display[-4:]
+        print(f"\nAPI Key: {display}")
+        print(f"Library: {library_id}")
+        print("Mode: web")
+
+    env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"\nConfiguration written to {env_path.resolve()}")
+    print("Add this file to your .gitignore to avoid committing secrets.")

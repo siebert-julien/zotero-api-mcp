@@ -12,7 +12,8 @@ from fastmcp import FastMCP
 from pyzotero import zotero as zotero_mod
 
 from zotero_api_mcp.client import get_zotero_client
-from zotero_api_mcp.constants import ItemType, _err, _ok
+from zotero_api_mcp.constants import ItemType, _err, _ok, is_valid_key
+from zotero_api_mcp.models import CollectionParams
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,9 @@ def _crossref_to_zotero(cr: dict) -> dict[str, Any]:
         given = author.get("given", "")
         family = author.get("family", "")
         if given or family:
-            creators.append({"creatorType": "author", "firstName": given, "lastName": family})
+            creators.append(
+                {"creatorType": "author", "firstName": given, "lastName": family}
+            )
         elif name := author.get("name", ""):
             creators.append({"creatorType": "author", "name": name})
 
@@ -83,7 +86,9 @@ def _crossref_to_zotero(cr: dict) -> dict[str, Any]:
         "DOI": cr.get("DOI", ""),
         "url": cr.get("URL", ""),
         "date": date_str,
-        "publicationTitle": cr.get("container-title", [""])[0] if cr.get("container-title") else "",
+        "publicationTitle": (
+            cr.get("container-title", [""])[0] if cr.get("container-title") else ""
+        ),
         "volume": cr.get("volume", ""),
         "issue": cr.get("issue", ""),
         "pages": cr.get("page", ""),
@@ -94,21 +99,31 @@ def _crossref_to_zotero(cr: dict) -> dict[str, Any]:
 
 def _create_item(zot: zotero_mod.Zotero, template: dict) -> dict:
     """Create an item via pyzotero and return _ok/_err response."""
-    result = zot.create_items([template])
-    if not result.get("success"):
-        return _err(f"Failed to create item: {result}")
-    created_key = next(iter(result.get("success", {}).values()), None)
-    return _ok({"item_key": created_key})
+    try:
+        result = zot.create_items([template])
+        if not result.get("success"):
+            logger.error("Failed to create item: %s", result)
+            return _err(f"Failed to create item: {result}")
+        created_key = next(iter(result.get("success", {}).values()), None)
+        logger.info("Successfully created item: %s", created_key)
+        return _ok({"item_key": created_key})
+    except Exception as e:
+        logger.error("Error creating item: %s", str(e), exc_info=True)
+        return _err(f"Error creating item: {e}")
 
 
-def _add_to_collection(zot: zotero_mod.Zotero, item_key: str, collection_key: str) -> None:
+def _add_to_collection(
+    zot: zotero_mod.Zotero, item_key: str, collection_key: str
+) -> None:
     """Add an item to a collection, logging failures."""
     try:
         zot.addto_collection(collection_key, item_key)
     except Exception:
         logger.warning(
             "Failed to add item %s to collection %s",
-            item_key, collection_key, exc_info=True,
+            item_key,
+            collection_key,
+            exc_info=True,
         )
 
 
@@ -125,13 +140,28 @@ def _batch_operation(
         try:
             op(key)
             succeeded.append(key)
+            logger.debug("Successfully %s item: %s", label, key)
         except Exception as e:
-            failed.append({"key": key, "error": str(e)})
-    return _ok({
-        label: succeeded,
-        "failed": failed,
-        "success": len(failed) == 0,
-    })
+            error_msg = str(e)
+            logger.warning("Failed to %s item %s: %s", label, key, error_msg)
+            failed.append({"key": key, "error": error_msg})
+
+    result = _ok(
+        {
+            label: succeeded,
+            "failed": failed,
+            "success": len(failed) == 0,
+        }
+    )
+
+    if failed:
+        logger.error(
+            "Batch operation completed with %d failures out of %d",
+            len(failed),
+            len(items),
+        )
+
+    return result
 
 
 def register_item_tools(mcp: FastMCP) -> None:
@@ -144,6 +174,13 @@ def register_item_tools(mcp: FastMCP) -> None:
         Args:
             doi: The DOI of the paper (e.g. '10.1038/nature12373')
             collection_key: Optional collection key to add the item to
+
+        Returns:
+            Dict with 'item_key', 'title', and 'doi'
+
+        Example:
+            >>> zotero_add_by_doi("10.1038/nature12373")
+            >>> zotero_add_by_doi("10.1038/nature12373", collection_key="ABC12345")
         """
         normalized = _normalize_doi(doi)
         if not normalized:
@@ -174,13 +211,18 @@ def register_item_tools(mcp: FastMCP) -> None:
 
         # Add to collection if specified
         if collection_key and created_key:
+            if not is_valid_key(collection_key):
+                logger.warning("Invalid collection key: %s", collection_key)
+                return _err(f"Invalid collection key: {collection_key}")
             _add_to_collection(zot, created_key, collection_key)
 
-        return _ok({
-            "item_key": created_key,
-            "title": template.get("title", ""),
-            "doi": normalized,
-        })
+        return _ok(
+            {
+                "item_key": created_key,
+                "title": template.get("title", ""),
+                "doi": normalized,
+            }
+        )
 
     @mcp.tool()
     def zotero_add_by_arxiv(arxiv_id: str, collection_key: str = "") -> dict[str, Any]:
@@ -189,15 +231,34 @@ def register_item_tools(mcp: FastMCP) -> None:
         Args:
             arxiv_id: The arXiv ID (e.g. '2301.12345' or 'arxiv:2301.12345')
             collection_key: Optional collection key to add the item to
+
+        Returns:
+            Dict with 'item_key', 'title', and 'arxiv_id'
+
+        Example:
+            >>> zotero_add_by_arxiv("2301.12345")
+            >>> zotero_add_by_arxiv("arxiv:2301.12345", collection_key="ABC12345")
         """
         # Normalize arXiv ID
         aid = arxiv_id.strip()
         if aid.lower().startswith("arxiv:"):
             aid = aid[6:]
         if aid.lower().startswith("http"):
-            m = re.search(r"arxiv\.org/(?:abs|pdf)/([0-9]+\.[0-9]+(?:v\d+)?)", aid, re.IGNORECASE)
+            m = re.search(
+                r"arxiv\.org/(?:abs|pdf)/([0-9]+\.[0-9]+(?:v\d+)?)", aid, re.IGNORECASE
+            )
             if m:
                 aid = m.group(1)
+
+        # Check if already in library (search by arXiv ID in extra field)
+        zot = get_zotero_client()
+        existing = zot.items(q=aid, qmode="everything", limit=5)
+        for item in existing:
+            extra = item.get("data", {}).get("extra", "")
+            if f"arXiv: {aid}" in extra:
+                return _err(
+                    f"arXiv ID already exists in library: {item.get('key')}",
+                )
 
         # Fetch from arXiv API
         try:
@@ -222,7 +283,11 @@ def register_item_tools(mcp: FastMCP) -> None:
         title = title_el.text.strip() if title_el is not None and title_el.text else ""
 
         summary_el = entry.find("atom:summary", ns)
-        abstract = summary_el.text.strip() if summary_el is not None and summary_el.text else ""
+        abstract = (
+            summary_el.text.strip()
+            if summary_el is not None and summary_el.text
+            else ""
+        )
 
         # Extract authors
         creators = []
@@ -231,13 +296,25 @@ def register_item_tools(mcp: FastMCP) -> None:
             if name_el is not None and name_el.text:
                 parts = name_el.text.strip().rsplit(" ", 1)
                 if len(parts) == 2:
-                    creators.append({"creatorType": "author", "firstName": parts[0], "lastName": parts[1]})
+                    creators.append(
+                        {
+                            "creatorType": "author",
+                            "firstName": parts[0],
+                            "lastName": parts[1],
+                        }
+                    )
                 else:
-                    creators.append({"creatorType": "author", "name": name_el.text.strip()})
+                    creators.append(
+                        {"creatorType": "author", "name": name_el.text.strip()}
+                    )
 
         # Extract date
         published_el = entry.find("atom:published", ns)
-        year = published_el.text[:4] if published_el is not None and published_el.text else ""
+        year = (
+            published_el.text[:4]
+            if published_el is not None and published_el.text
+            else ""
+        )
 
         template = {
             "itemType": ItemType.JOURNAL_ARTICLE,
@@ -249,7 +326,6 @@ def register_item_tools(mcp: FastMCP) -> None:
             "extra": f"arXiv: {aid}",
         }
 
-        zot = get_zotero_client()
         result = _create_item(zot, template)
         if result["status"] == "error":
             return result
@@ -257,13 +333,18 @@ def register_item_tools(mcp: FastMCP) -> None:
         created_key = result["item_key"]
 
         if collection_key and created_key:
+            if not is_valid_key(collection_key):
+                logger.warning("Invalid collection key: %s", collection_key)
+                return _err(f"Invalid collection key: {collection_key}")
             _add_to_collection(zot, created_key, collection_key)
 
-        return _ok({
-            "item_key": created_key,
-            "title": title,
-            "arxiv_id": aid,
-        })
+        return _ok(
+            {
+                "item_key": created_key,
+                "title": title,
+                "arxiv_id": aid,
+            }
+        )
 
     @mcp.tool()
     def zotero_add_by_isbn(isbn: str, collection_key: str = "") -> dict[str, Any]:
@@ -272,13 +353,22 @@ def register_item_tools(mcp: FastMCP) -> None:
         Args:
             isbn: The ISBN (10 or 13 digits)
             collection_key: Optional collection key to add the item to
+
+        Returns:
+            Dict with 'item_key', 'title', and 'isbn'
+
+        Example:
+            >>> zotero_add_by_isbn("9780134685991")
+            >>> zotero_add_by_isbn("978-0-13-468599-1", collection_key="ABC12345")
         """
         # Normalize ISBN
         digits = re.sub(r"[\s\-]", "", isbn.strip())
         if digits.lower().startswith("isbn:"):
             digits = digits[5:]
 
-        if not re.match(r"^\d{9}[\dXx]$", digits) and not re.match(r"^97[89]\d{10}$", digits):
+        if not re.match(r"^\d{9}[\dXx]$", digits) and not re.match(
+            r"^97[89]\d{10}$", digits
+        ):
             return _err(f"Invalid ISBN: {isbn}")
 
         # Fetch from OpenLibrary
@@ -312,11 +402,21 @@ def register_item_tools(mcp: FastMCP) -> None:
                         name = ad.get("name", "")
                         parts = name.rsplit(" ", 1)
                         if len(parts) == 2:
-                            creators.append({"creatorType": "author", "firstName": parts[0], "lastName": parts[1]})
+                            creators.append(
+                                {
+                                    "creatorType": "author",
+                                    "firstName": parts[0],
+                                    "lastName": parts[1],
+                                }
+                            )
                         else:
                             creators.append({"creatorType": "author", "name": name})
             except Exception:
-                logger.warning("Failed to fetch author %s from OpenLibrary", author_key, exc_info=True)
+                logger.warning(
+                    "Failed to fetch author %s from OpenLibrary",
+                    author_key,
+                    exc_info=True,
+                )
 
         template = {
             "itemType": ItemType.BOOK,
@@ -324,7 +424,9 @@ def register_item_tools(mcp: FastMCP) -> None:
             "creators": creators,
             "ISBN": digits,
             "date": str(data.get("publish_date", "")),
-            "publisher": data.get("publishers", [""])[0] if data.get("publishers") else "",
+            "publisher": (
+                data.get("publishers", [""])[0] if data.get("publishers") else ""
+            ),
             "numPages": str(data.get("number_of_pages", "")),
         }
 
@@ -336,13 +438,18 @@ def register_item_tools(mcp: FastMCP) -> None:
         created_key = result["item_key"]
 
         if collection_key and created_key:
+            if not is_valid_key(collection_key):
+                logger.warning("Invalid collection key: %s", collection_key)
+                return _err(f"Invalid collection key: {collection_key}")
             _add_to_collection(zot, created_key, collection_key)
 
-        return _ok({
-            "item_key": created_key,
-            "title": title,
-            "isbn": digits,
-        })
+        return _ok(
+            {
+                "item_key": created_key,
+                "title": title,
+                "isbn": digits,
+            }
+        )
 
     @mcp.tool()
     def zotero_update_item(
@@ -361,6 +468,9 @@ def register_item_tools(mcp: FastMCP) -> None:
             date: New date (leave empty to keep current)
             extra: New extra field content (leave empty to keep current)
         """
+        if not is_valid_key(item_key):
+            return _err(f"Invalid item key: {item_key}")
+
         zot = get_zotero_client()
         item = zot.item(item_key)
 
@@ -384,11 +494,13 @@ def register_item_tools(mcp: FastMCP) -> None:
             updated.append("extra")
 
         result = zot.update_item(item_copy)
-        return _ok({
-            "item_key": item_key,
-            "updated_fields": updated,
-            "success": bool(result),
-        })
+        return _ok(
+            {
+                "item_key": item_key,
+                "updated_fields": updated,
+                "success": bool(result),
+            }
+        )
 
     @mcp.tool()
     def zotero_delete_items(item_keys: list[str]) -> dict[str, Any]:
