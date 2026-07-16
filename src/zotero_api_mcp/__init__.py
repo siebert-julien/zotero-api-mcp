@@ -1,0 +1,1 @@
+"""zotero-api-mcp: A clean, one-to-one MCP server for the Zotero API."""
