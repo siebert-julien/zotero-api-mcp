@@ -28,9 +28,16 @@ def get_web_client(settings: Settings) -> zotero.Zotero:
 
 
 def get_local_client() -> zotero.Zotero:
-    """Create a Zotero client for the local API."""
+    """Create a Zotero client for the local API.
+
+    The local API (localhost:23119) is read-only — only GET requests are
+    supported. Write operations (create/update/delete) require the web API.
+    See: https://www.zotero.org/support/dev/web_api/v3/local_api
+
+    User ID "0" is the documented alias for the logged-in local user.
+    """
     return zotero.Zotero(
-        library_id="0",  # Local API ignores this
+        library_id="0",
         library_type="user",
         local=True,
     )
