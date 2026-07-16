@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from fastmcp import FastMCP
+
 from zotero_api_mcp.client import get_zotero_client
+from zotero_api_mcp.constants import _ok
 
 
-def register_annotation_tools(mcp) -> None:
+def register_annotation_tools(mcp: FastMCP) -> None:
     """Register annotation tools with the MCP app."""
 
     @mcp.tool()
@@ -36,8 +39,8 @@ def register_annotation_tools(mcp) -> None:
                 "date_modified": data.get("dateModified", ""),
             })
 
-        return {
+        return _ok({
             "item_key": item_key,
             "total": len(annotations),
             "annotations": annotations,
-        }
+        })

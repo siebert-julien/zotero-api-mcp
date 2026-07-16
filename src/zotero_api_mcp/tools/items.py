@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any
+from typing import Any, Callable
 
+import defusedxml.ElementTree as ET
 import requests
+from fastmcp import FastMCP
+from pyzotero import zotero as zotero_mod
 
 from zotero_api_mcp.client import get_zotero_client
+from zotero_api_mcp.constants import ItemType, _err, _ok
 
 logger = logging.getLogger(__name__)
+
+_REQUEST_TIMEOUT = 15
 
 
 def _normalize_doi(doi: str) -> str:
@@ -29,7 +35,7 @@ def _fetch_crossref(doi: str) -> dict[str, Any] | None:
         resp = requests.get(
             f"https://api.crossref.org/works/{doi}",
             headers={"Accept": "application/json"},
-            timeout=15,
+            timeout=_REQUEST_TIMEOUT,
         )
         if resp.status_code == 200:
             return resp.json().get("message", {})
@@ -49,14 +55,25 @@ def _crossref_to_zotero(cr: dict) -> dict[str, Any]:
         elif name := author.get("name", ""):
             creators.append({"creatorType": "author", "name": name})
 
-    item_type = "journalArticle"
+    item_type = ItemType.JOURNAL_ARTICLE
     cr_type = cr.get("type", "")
     if cr_type in ("book", "monograph"):
-        item_type = "book"
+        item_type = ItemType.BOOK
     elif cr_type in ("book-chapter", "book-part"):
-        item_type = "bookSection"
+        item_type = ItemType.BOOK_SECTION
     elif cr_type in ("proceedings", "proceedings-article"):
-        item_type = "conferencePaper"
+        item_type = ItemType.CONFERENCE_PAPER
+
+    # Parse full date from CrossRef created timestamp (YYYY-MM-DD)
+    date_str = ""
+    created = cr.get("created", {})
+    date_parts = created.get("date-parts", [[None]])[0]
+    if len(date_parts) >= 3:
+        date_str = f"{date_parts[0]:04d}-{date_parts[1]:02d}-{date_parts[2]:02d}"
+    elif len(date_parts) >= 2:
+        date_str = f"{date_parts[0]:04d}-{date_parts[1]:02d}"
+    elif date_parts and date_parts[0]:
+        date_str = str(date_parts[0])
 
     return {
         "itemType": item_type,
@@ -65,7 +82,7 @@ def _crossref_to_zotero(cr: dict) -> dict[str, Any]:
         "abstractNote": cr.get("abstract", ""),
         "DOI": cr.get("DOI", ""),
         "url": cr.get("URL", ""),
-        "date": str(cr.get("published-print", {}).get("date-parts", [[None]])[0][0] or ""),
+        "date": date_str,
         "publicationTitle": cr.get("container-title", [""])[0] if cr.get("container-title") else "",
         "volume": cr.get("volume", ""),
         "issue": cr.get("issue", ""),
@@ -75,7 +92,49 @@ def _crossref_to_zotero(cr: dict) -> dict[str, Any]:
     }
 
 
-def register_item_tools(mcp) -> None:
+def _create_item(zot: zotero_mod.Zotero, template: dict) -> dict:
+    """Create an item via pyzotero and return _ok/_err response."""
+    result = zot.create_items([template])
+    if not result.get("success"):
+        return _err(f"Failed to create item: {result}")
+    created_key = next(iter(result.get("success", {}).values()), None)
+    return _ok({"item_key": created_key})
+
+
+def _add_to_collection(zot: zotero_mod.Zotero, item_key: str, collection_key: str) -> None:
+    """Add an item to a collection, logging failures."""
+    try:
+        zot.addto_collection(collection_key, item_key)
+    except Exception:
+        logger.warning(
+            "Failed to add item %s to collection %s",
+            item_key, collection_key, exc_info=True,
+        )
+
+
+def _batch_operation(
+    zot: zotero_mod.Zotero,
+    items: list[str],
+    op: Callable[[str], None],
+    label: str,
+) -> dict:
+    """Run a batch operation with consistent error handling."""
+    succeeded = []
+    failed = []
+    for key in items:
+        try:
+            op(key)
+            succeeded.append(key)
+        except Exception as e:
+            failed.append({"key": key, "error": str(e)})
+    return _ok({
+        label: succeeded,
+        "failed": failed,
+        "success": len(failed) == 0,
+    })
+
+
+def register_item_tools(mcp: FastMCP) -> None:
     """Register all item CRUD tools with the MCP app."""
 
     @mcp.tool()
@@ -88,46 +147,40 @@ def register_item_tools(mcp) -> None:
         """
         normalized = _normalize_doi(doi)
         if not normalized:
-            return {"success": False, "error": f"Invalid DOI: {doi}"}
+            return _err(f"Invalid DOI: {doi}")
 
         # Check if already in library
         zot = get_zotero_client()
         existing = zot.items(q=normalized, qmode="everything", limit=5)
         for item in existing:
             if item.get("data", {}).get("DOI", "").lower() == normalized.lower():
-                return {
-                    "success": False,
-                    "error": f"DOI already exists in library: {item.get('key')}",
-                    "existing_key": item.get("key"),
-                }
+                return _err(
+                    f"DOI already exists in library: {item.get('key')}",
+                )
 
         # Fetch metadata from CrossRef
         cr_data = _fetch_crossref(normalized)
         if not cr_data:
-            return {"success": False, "error": f"Could not fetch metadata for DOI: {normalized}"}
+            return _err(f"Could not fetch metadata for DOI: {normalized}")
 
         template = _crossref_to_zotero(cr_data)
 
         # Create the item
-        result = zot.create_items([template])
-        if not result.get("success"):
-            return {"success": False, "error": f"Failed to create item: {result}"}
+        result = _create_item(zot, template)
+        if result["status"] == "error":
+            return result
 
-        created_key = next(iter(result.get("success", {}).values()), None)
+        created_key = result["item_key"]
 
         # Add to collection if specified
         if collection_key and created_key:
-            try:
-                zot.addto_collection(collection_key, created_key)
-            except Exception:
-                logger.warning("Failed to add item %s to collection %s", created_key, collection_key, exc_info=True)
+            _add_to_collection(zot, created_key, collection_key)
 
-        return {
-            "success": True,
+        return _ok({
             "item_key": created_key,
             "title": template.get("title", ""),
             "doi": normalized,
-        }
+        })
 
     @mcp.tool()
     def zotero_add_by_arxiv(arxiv_id: str, collection_key: str = "") -> dict[str, Any]:
@@ -150,21 +203,20 @@ def register_item_tools(mcp) -> None:
         try:
             resp = requests.get(
                 f"https://export.arxiv.org/api/query?id_list={aid}&max_results=1",
-                timeout=15,
+                timeout=_REQUEST_TIMEOUT,
             )
         except Exception as e:
-            return {"success": False, "error": f"arXiv API request failed: {e}"}
+            return _err(f"arXiv API request failed: {e}")
 
         if resp.status_code != 200:
-            return {"success": False, "error": f"arXiv API returned {resp.status_code}"}
+            return _err(f"arXiv API returned {resp.status_code}")
 
-        # Parse arXiv XML response (simple extraction)
-        import xml.etree.ElementTree as ET
+        # Parse arXiv XML response using defusedxml
         ns = {"atom": "http://www.w3.org/2005/Atom"}
         root = ET.fromstring(resp.text)
         entry = root.find("atom:entry", ns)
         if entry is None:
-            return {"success": False, "error": f"No arXiv entry found for: {aid}"}
+            return _err(f"No arXiv entry found for: {aid}")
 
         title_el = entry.find("atom:title", ns)
         title = title_el.text.strip() if title_el is not None and title_el.text else ""
@@ -188,7 +240,7 @@ def register_item_tools(mcp) -> None:
         year = published_el.text[:4] if published_el is not None and published_el.text else ""
 
         template = {
-            "itemType": "journalArticle",
+            "itemType": ItemType.JOURNAL_ARTICLE,
             "title": title,
             "creators": creators,
             "abstractNote": abstract,
@@ -198,24 +250,20 @@ def register_item_tools(mcp) -> None:
         }
 
         zot = get_zotero_client()
-        result = zot.create_items([template])
-        if not result.get("success"):
-            return {"success": False, "error": f"Failed to create item: {result}"}
+        result = _create_item(zot, template)
+        if result["status"] == "error":
+            return result
 
-        created_key = next(iter(result.get("success", {}).values()), None)
+        created_key = result["item_key"]
 
         if collection_key and created_key:
-            try:
-                zot.addto_collection(collection_key, created_key)
-            except Exception:
-                logger.warning("Failed to add item %s to collection %s", created_key, collection_key, exc_info=True)
+            _add_to_collection(zot, created_key, collection_key)
 
-        return {
-            "success": True,
+        return _ok({
             "item_key": created_key,
             "title": title,
             "arxiv_id": aid,
-        }
+        })
 
     @mcp.tool()
     def zotero_add_by_isbn(isbn: str, collection_key: str = "") -> dict[str, Any]:
@@ -231,19 +279,19 @@ def register_item_tools(mcp) -> None:
             digits = digits[5:]
 
         if not re.match(r"^\d{9}[\dXx]$", digits) and not re.match(r"^97[89]\d{10}$", digits):
-            return {"success": False, "error": f"Invalid ISBN: {isbn}"}
+            return _err(f"Invalid ISBN: {isbn}")
 
         # Fetch from OpenLibrary
         try:
             resp = requests.get(
                 f"https://openlibrary.org/isbn/{digits}.json",
-                timeout=15,
+                timeout=_REQUEST_TIMEOUT,
             )
         except Exception as e:
-            return {"success": False, "error": f"OpenLibrary request failed: {e}"}
+            return _err(f"OpenLibrary request failed: {e}")
 
         if resp.status_code != 200:
-            return {"success": False, "error": f"ISBN not found: {digits}"}
+            return _err(f"ISBN not found: {digits}")
 
         data = resp.json()
         title = data.get("title", "")
@@ -255,7 +303,10 @@ def register_item_tools(mcp) -> None:
             try:
                 author_key = author_ref.get("key", "")
                 if author_key:
-                    ar = requests.get(f"https://openlibrary.org{author_key}.json", timeout=10)
+                    ar = requests.get(
+                        f"https://openlibrary.org{author_key}.json",
+                        timeout=_REQUEST_TIMEOUT,
+                    )
                     if ar.status_code == 200:
                         ad = ar.json()
                         name = ad.get("name", "")
@@ -268,7 +319,7 @@ def register_item_tools(mcp) -> None:
                 logger.warning("Failed to fetch author %s from OpenLibrary", author_key, exc_info=True)
 
         template = {
-            "itemType": "book",
+            "itemType": ItemType.BOOK,
             "title": title,
             "creators": creators,
             "ISBN": digits,
@@ -278,27 +329,29 @@ def register_item_tools(mcp) -> None:
         }
 
         zot = get_zotero_client()
-        result = zot.create_items([template])
-        if not result.get("success"):
-            return {"success": False, "error": f"Failed to create item: {result}"}
+        result = _create_item(zot, template)
+        if result["status"] == "error":
+            return result
 
-        created_key = next(iter(result.get("success", {}).values()), None)
+        created_key = result["item_key"]
 
         if collection_key and created_key:
-            try:
-                zot.addto_collection(collection_key, created_key)
-            except Exception:
-                pass
+            _add_to_collection(zot, created_key, collection_key)
 
-        return {
-            "success": True,
+        return _ok({
             "item_key": created_key,
             "title": title,
             "isbn": digits,
-        }
+        })
 
     @mcp.tool()
-    def zotero_update_item(item_key: str, title: str = "", abstract: str = "", date: str = "", extra: str = "") -> dict[str, Any]:
+    def zotero_update_item(
+        item_key: str,
+        title: str = "",
+        abstract: str = "",
+        date: str = "",
+        extra: str = "",
+    ) -> dict[str, Any]:
         """Update metadata for an existing Zotero item.
 
         Args:
@@ -311,30 +364,31 @@ def register_item_tools(mcp) -> None:
         zot = get_zotero_client()
         item = zot.item(item_key)
 
-        if title:
-            item["data"]["title"] = title
-        if abstract:
-            item["data"]["abstractNote"] = abstract
-        if date:
-            item["data"]["date"] = date
-        if extra:
-            item["data"]["extra"] = extra
+        # Copy to avoid mutating pyzotero's internal dict
+        item_copy = dict(item)
+        data = dict(item_copy.get("data", {}))
+        item_copy["data"] = data
 
-        result = zot.update_item(item)
         updated = []
         if title:
+            data["title"] = title
             updated.append("title")
         if abstract:
+            data["abstractNote"] = abstract
             updated.append("abstract")
         if date:
+            data["date"] = date
             updated.append("date")
         if extra:
+            data["extra"] = extra
             updated.append("extra")
-        return {
-            "success": bool(result),
+
+        result = zot.update_item(item_copy)
+        return _ok({
             "item_key": item_key,
             "updated_fields": updated,
-        }
+            "success": bool(result),
+        })
 
     @mcp.tool()
     def zotero_delete_items(item_keys: list[str]) -> dict[str, Any]:
@@ -344,18 +398,8 @@ def register_item_tools(mcp) -> None:
             item_keys: List of 8-character Zotero item keys to delete
         """
         zot = get_zotero_client()
-        deleted = []
-        failed = []
 
-        for key in item_keys:
-            try:
-                zot.delete_item(zot.item(key))
-                deleted.append(key)
-            except Exception as e:
-                failed.append({"key": key, "error": str(e)})
+        def _delete_one(key: str) -> None:
+            zot.delete_item(zot.item(key))
 
-        return {
-            "success": len(failed) == 0,
-            "deleted": deleted,
-            "failed": failed,
-        }
+        return _batch_operation(zot, item_keys, _delete_one, "deleted")

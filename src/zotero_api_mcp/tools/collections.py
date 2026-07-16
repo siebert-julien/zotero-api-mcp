@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from fastmcp import FastMCP
+
 from zotero_api_mcp.client import get_zotero_client
+from zotero_api_mcp.constants import _err, _ok
 
 
-def register_collection_tools(mcp) -> None:
+def register_collection_tools(mcp: FastMCP) -> None:
     """Register collection management tools with the MCP app."""
 
     @mcp.tool()
@@ -26,8 +29,8 @@ def register_collection_tools(mcp) -> None:
         result = zot.create_collections([payload])
         if result.get("success"):
             new_key = next(iter(result["success"].values()))
-            return {"success": True, "collection_key": new_key, "name": name}
-        return {"success": False, "error": str(result)}
+            return _ok({"collection_key": new_key, "name": name})
+        return _err(str(result))
 
     @mcp.tool()
     def zotero_add_to_collection(item_keys: list[str], collection_key: str) -> dict[str, Any]:
@@ -48,12 +51,12 @@ def register_collection_tools(mcp) -> None:
             except Exception as e:
                 failed.append({"key": key, "error": str(e)})
 
-        return {
-            "success": len(failed) == 0,
+        return _ok({
             "collection_key": collection_key,
             "added": added,
             "failed": failed,
-        }
+            "success": len(failed) == 0,
+        })
 
     @mcp.tool()
     def zotero_remove_from_collection(item_keys: list[str], collection_key: str) -> dict[str, Any]:
@@ -74,9 +77,9 @@ def register_collection_tools(mcp) -> None:
             except Exception as e:
                 failed.append({"key": key, "error": str(e)})
 
-        return {
-            "success": len(failed) == 0,
+        return _ok({
             "collection_key": collection_key,
             "removed": removed,
             "failed": failed,
-        }
+            "success": len(failed) == 0,
+        })

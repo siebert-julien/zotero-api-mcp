@@ -7,22 +7,23 @@ from typing import Any
 
 from pyzotero import zotero
 
-from zotero_api_mcp.config import Config, get_config
+from zotero_api_mcp.config import Settings
 
 logger = logging.getLogger(__name__)
 
 
-def get_web_client(config: Config) -> zotero.Zotero:
+def get_web_client(settings: Settings) -> zotero.Zotero:
     """Create a Zotero client for the web API."""
-    if not config.api_key or not config.library_id:
+    api_key = settings.api_key.get_secret_value()
+    if not api_key or not settings.library_id:
         raise ValueError(
             "ZOTERO_API_KEY and ZOTERO_LIBRARY_ID are required for web API mode. "
             "Run 'zotero-api-mcp setup' to configure."
         )
     return zotero.Zotero(
-        library_id=config.library_id,
-        library_type=config.library_type,
-        api_key=config.api_key,
+        library_id=settings.library_id,
+        library_type=settings.library_type,
+        api_key=api_key,
     )
 
 
@@ -37,10 +38,10 @@ def get_local_client() -> zotero.Zotero:
 
 def get_zotero_client() -> zotero.Zotero:
     """Get the appropriate Zotero client based on configuration."""
-    config = get_config()
-    if config.local_mode:
+    settings = Settings()
+    if settings.local_mode:
         return get_local_client()
-    return get_web_client(config)
+    return get_web_client(settings)
 
 
 def paginate(zot: zotero.Zotero, method_name: str, *args, max_items: int | None = None, **kwargs) -> list[dict[str, Any]]:
@@ -71,16 +72,18 @@ def paginate(zot: zotero.Zotero, method_name: str, *args, max_items: int | None 
 def check_connection() -> dict[str, Any]:
     """Check if the Zotero connection is working."""
     try:
+        settings = Settings()
         zot = get_zotero_client()
         items = zot.items(limit=1)
         return {
             "connected": True,
-            "mode": "local" if get_config().local_mode else "web",
+            "mode": "local" if settings.local_mode else "web",
             "item_count": len(items),
         }
     except Exception as e:
+        settings = Settings()
         return {
             "connected": False,
-            "mode": "local" if get_config().local_mode else "web",
+            "mode": "local" if settings.local_mode else "web",
             "error": str(e),
         }

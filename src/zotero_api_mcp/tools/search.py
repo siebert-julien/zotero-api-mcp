@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from fastmcp import FastMCP
+
 from zotero_api_mcp.client import get_zotero_client, paginate
+from zotero_api_mcp.constants import _err, _ok
 
 
 def _format_item(item: dict) -> dict[str, Any]:
     """Format a Zotero item into a clean dict for MCP responses."""
     data = item.get("data", {})
+    abstract = data.get("abstractNote") or ""
+    truncated = len(abstract) > 500
     return {
         "key": item.get("key", ""),
         "version": item.get("version", 0),
@@ -19,7 +24,8 @@ def _format_item(item: dict) -> dict[str, Any]:
         "date_added": data.get("dateAdded", ""),
         "date_modified": data.get("dateModified", ""),
         "creators": _format_creators(data.get("creators", [])),
-        "abstract": (data.get("abstractNote") or "")[:500],
+        "abstract": abstract[:500],
+        "truncated": truncated,
         "publication": data.get("publicationTitle", ""),
         "doi": data.get("DOI", ""),
         "url": data.get("url", ""),
@@ -33,9 +39,7 @@ def _format_creators(creators: list[dict]) -> str:
     """Format creator names into a string."""
     names = []
     for c in creators:
-        if isinstance(c, str):
-            names.append(c)
-        elif "name" in c:
+        if "name" in c:
             names.append(c["name"])
         elif "firstName" in c and "lastName" in c:
             names.append(f"{c['lastName']}, {c['firstName']}")
@@ -44,7 +48,7 @@ def _format_creators(creators: list[dict]) -> str:
     return "; ".join(names) if names else ""
 
 
-def register_search_tools(mcp) -> None:
+def register_search_tools(mcp: FastMCP) -> None:
     """Register all search and discovery tools with the MCP app."""
 
     @mcp.tool()
@@ -80,11 +84,11 @@ def register_search_tools(mcp) -> None:
         else:
             items = paginate(zot, "items", max_items=limit, **kwargs)
 
-        return {
+        return _ok({
             "query": query,
             "total": len(items),
             "results": [_format_item(item) for item in items],
-        }
+        })
 
     @mcp.tool()
     def zotero_get_item(item_key: str) -> dict[str, Any]:
@@ -97,7 +101,7 @@ def register_search_tools(mcp) -> None:
         item = zot.item(item_key)
         children = zot.children(item_key) or []
 
-        return {
+        return _ok({
             "item": _format_item(item),
             "children": [
                 {
@@ -108,7 +112,7 @@ def register_search_tools(mcp) -> None:
                 }
                 for c in children
             ],
-        }
+        })
 
     @mcp.tool()
     def zotero_get_item_children(item_key: str) -> dict[str, Any]:
@@ -139,7 +143,7 @@ def register_search_tools(mcp) -> None:
                     "url": data.get("url", ""),
                 })
 
-        return {"item_key": item_key, "notes": notes, "attachments": attachments}
+        return _ok({"item_key": item_key, "notes": notes, "attachments": attachments})
 
     @mcp.tool()
     def zotero_search_collections(query: str = "") -> dict[str, Any]:
@@ -164,7 +168,7 @@ def register_search_tools(mcp) -> None:
                 "item_count": c.get("meta", {}).get("numItems", 0),
             })
 
-        return {"query": query, "total": len(results), "results": results}
+        return _ok({"query": query, "total": len(results), "results": results})
 
     @mcp.tool()
     def zotero_get_collection_items(collection_key: str, limit: int = 50) -> dict[str, Any]:
@@ -178,11 +182,11 @@ def register_search_tools(mcp) -> None:
         zot = get_zotero_client()
         items = paginate(zot, "collection_items", collection_key, max_items=limit)
 
-        return {
+        return _ok({
             "collection_key": collection_key,
             "total": len(items),
             "results": [_format_item(item) for item in items],
-        }
+        })
 
     @mcp.tool()
     def zotero_search_tags(query: str = "") -> dict[str, Any]:
@@ -201,10 +205,10 @@ def register_search_tools(mcp) -> None:
                 continue
             results.append({
                 "tag": tag_name,
-                "count": t.get("meta", {}).get("numItems", 0) if isinstance(t, dict) else 0,
+                "item_count": t.get("meta", {}).get("numItems", 0) if isinstance(t, dict) else 0,
             })
 
-        return {"query": query, "total": len(results), "results": results}
+        return _ok({"query": query, "total": len(results), "results": results})
 
     @mcp.tool()
     def zotero_get_trash(limit: int = 50) -> dict[str, Any]:
@@ -217,10 +221,10 @@ def register_search_tools(mcp) -> None:
         zot = get_zotero_client()
         items = paginate(zot, "trash", max_items=limit)
 
-        return {
+        return _ok({
             "total": len(items),
             "results": [_format_item(item) for item in items],
-        }
+        })
 
     @mcp.tool()
     def zotero_get_library_stats() -> dict[str, Any]:
@@ -236,12 +240,12 @@ def register_search_tools(mcp) -> None:
             itype = item.get("data", {}).get("itemType", "unknown")
             type_counts[itype] = type_counts.get(itype, 0) + 1
 
-        return {
+        return _ok({
             "total_items": len(items),
             "total_collections": len(collections),
             "total_tags": len(tags),
             "items_by_type": type_counts,
-        }
+        })
 
     @mcp.tool()
     def zotero_get_groups() -> dict[str, Any]:
@@ -249,7 +253,7 @@ def register_search_tools(mcp) -> None:
         zot = get_zotero_client()
         groups = paginate(zot, "groups")
 
-        return {
+        return _ok({
             "total": len(groups),
             "results": [
                 {
@@ -260,4 +264,4 @@ def register_search_tools(mcp) -> None:
                 }
                 for g in groups
             ],
-        }
+        })

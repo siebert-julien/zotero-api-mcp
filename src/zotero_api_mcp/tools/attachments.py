@@ -5,10 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from fastmcp import FastMCP
+
 from zotero_api_mcp.client import get_zotero_client
+from zotero_api_mcp.constants import _err, _ok
 
 
-def register_attachment_tools(mcp) -> None:
+def register_attachment_tools(mcp: FastMCP) -> None:
     """Register attachment tools with the MCP app."""
 
     @mcp.tool()
@@ -31,17 +34,17 @@ def register_attachment_tools(mcp) -> None:
         if file_path:
             path = Path(file_path).expanduser()
             if not path.exists():
-                return {"success": False, "error": f"File not found: {file_path}"}
+                return _err(f"File not found: {file_path}")
 
             result = zot.attachment_both(
                 [(path.name, str(path))],
                 parentid=item_key,
             )
-            return {
-                "success": bool(result.get("success")),
+            return _ok({
                 "parent_key": item_key,
                 "filename": path.name,
-            }
+                "success": bool(result.get("success")),
+            })
 
         if url:
             template = zot.item_template("attachment", "linked_url")
@@ -52,10 +55,10 @@ def register_attachment_tools(mcp) -> None:
             result = zot.create_items([template])
             if result.get("success"):
                 att_key = next(iter(result["success"].values()))
-                return {"success": True, "attachment_key": att_key, "parent_key": item_key}
-            return {"success": False, "error": str(result)}
+                return _ok({"attachment_key": att_key, "parent_key": item_key})
+            return _err(str(result))
 
-        return {"success": False, "error": "Either file_path or url must be provided"}
+        return _err("Either file_path or url must be provided")
 
     @mcp.tool()
     def zotero_read_attachment(attachment_key: str) -> dict[str, Any]:
@@ -68,7 +71,7 @@ def register_attachment_tools(mcp) -> None:
         item = zot.item(attachment_key)
         data = item.get("data", {})
 
-        return {
+        return _ok({
             "key": attachment_key,
             "title": data.get("title", ""),
             "content_type": data.get("contentType", ""),
@@ -78,4 +81,4 @@ def register_attachment_tools(mcp) -> None:
             "mtime": data.get("mtime", ""),
             "file_size": data.get("fileSize", 0),
             "link_mode": data.get("linkMode", ""),
-        }
+        })

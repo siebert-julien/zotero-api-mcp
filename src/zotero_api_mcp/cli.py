@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from zotero_api_mcp.config import get_config, setup_wizard
+from zotero_api_mcp.config import Settings, setup_wizard
 from zotero_api_mcp.client import check_connection
 
 
@@ -13,8 +13,8 @@ def cmd_serve(args) -> None:
     """Start the MCP server."""
     from zotero_api_mcp.server import create_server
 
-    config = get_config()
-    if not config.is_configured:
+    settings = Settings()
+    if not settings.is_configured:
         print("Error: zotero-api-mcp is not configured.")
         print("Run 'zotero-api-mcp setup' first.")
         sys.exit(1)
@@ -31,15 +31,16 @@ def cmd_setup(args) -> None:
 
 def cmd_status(args) -> None:
     """Show connection status and configuration."""
-    config = get_config()
+    settings = Settings()
 
     print("=== zotero-api-mcp Status ===\n")
-    print(f"Mode: {'local' if config.local_mode else 'web'}")
-    print(f"Library ID: {config.library_id or '(local)'}")
-    print(f"Library Type: {config.library_type}")
-    print(f"API Key: {'configured' if config.api_key else 'not set'}")
+    print(f"Mode: {'local' if settings.local_mode else 'web'}")
+    print(f"Library ID: {settings.library_id or '(local)'}")
+    print(f"Library Type: {settings.library_type}")
+    api_key = settings.api_key.get_secret_value()
+    print(f"API Key: {'configured' if api_key else 'not set'}")
 
-    if config.is_configured:
+    if settings.is_configured:
         print("\nChecking connection...")
         status = check_connection()
         if status["connected"]:
