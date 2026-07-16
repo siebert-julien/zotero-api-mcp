@@ -6,13 +6,15 @@ A clean, one-to-one MCP server for the Zotero API, just the API.
 ## Features
 
 - **22 MCP tools** covering the full Zotero API surface
-- **Local API** support (ZOTERO_LOCAL=true) — no API key needed
+- **Local API** support (`ZOTERO_LOCAL=true`) — no API key needed
 - **Web API** support with interactive setup wizard
 - **Full CRUD**: create items by DOI, arXiv, ISBN; update metadata; delete to trash
 - **Collections**: create, add/remove items, search
 - **Notes & Annotations**: read, create
 - **Attachments**: add files or URLs, read metadata
 - **Library management**: stats, trash, groups, tags
+- **Secure by default**: API key stored with `SecretStr`, XML parsing via `defusedxml`
+- **Configuration**: `.env` file support with `ZOTERO_` prefix, `pydantic-settings`
 
 ## Quick Start
 
@@ -110,7 +112,7 @@ You'll need a Zotero API key from https://www.zotero.org/settings/keys and your 
 | Attachment management | ✅ | ❌ | ❌ | ❌ |
 | Local API (no key) | ✅ | ❌ | ✅ | ❌ |
 | Semantic search / AI | ❌ | ❌ | ❌ | ✅ |
-| Dependencies | 4 | 4 | 9 | 97 |
+| Dependencies | 5 | 4 | 9 | 97 |
 
 ## License
 
