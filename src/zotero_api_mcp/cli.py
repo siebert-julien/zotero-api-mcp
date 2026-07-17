@@ -35,22 +35,22 @@ def cmd_status(args) -> None:
     """Show connection status and configuration."""
     settings = Settings()
 
-    logger.info("=== zotero-api-mcp Status ===")
-    logger.info("Mode: %s", "local" if settings.local_mode else "web")
-    logger.info("Library ID: %s", settings.library_id or "(local)")
-    logger.info("Library Type: %s", settings.library_type)
+    print("=== zotero-api-mcp Status ===")
+    print("Mode: %s", "local" if settings.local_mode else "web")
+    print("Library ID: %s", settings.library_id or "(local)")
+    print("Library Type: %s", settings.library_type)
     api_key = settings.api_key.get_secret_value()
-    logger.info("API Key: %s", "configured" if api_key else "not set")
+    print("API Key: %s", "configured" if api_key else "not set")
 
     if settings.is_configured:
-        logger.info("Checking connection...")
+        print("Checking connection...")
         status = check_connection()
         if status["connected"]:
-            logger.info("Connection: OK")
+            print("Connection: OK")
         else:
-            logger.error("Connection: FAILED — %s", status.get("error", "unknown error"))
+            print("Connection: FAILED — %s", status.get("error", "unknown error"))
     else:
-        logger.warning("Not configured. Run 'zotero-api-mcp setup' to configure.")
+        print("Not configured. Run 'zotero-api-mcp setup' to configure.")
 
 
 def main() -> None:
