@@ -24,9 +24,9 @@ All tools accept optional `library_id` and `library_type` keyword parameters to 
 **Example**: Query a group library from any tool:
 
 ```
-zotero_search_items(query="machine learning", library_id="6612507", library_type="group")
-zotero_get_item("ABC12345", library_id="6612507", library_type="group")
-zotero_get_collection_items("XYZ99999", library_id="6612507", library_type="group")
+zotero_search_items(query="machine learning", library_id="<group-id>", library_type="group")
+zotero_get_item("ABC12345", library_id="<group-id>", library_type="group")
+zotero_get_collection_items("XYZ99999", library_id="<group-id>", library_type="group")
 ```
 
 - `library_id` — The Zotero library ID (user ID or group ID)
@@ -68,6 +68,8 @@ You'll need a Zotero API key from https://www.zotero.org/settings/keys and your 
 
 ### VS Code / Cline / Claude Desktop
 
+**Local mode** (read-only, no API key):
+
 ```json
 {
   "servers": {
@@ -82,6 +84,27 @@ You'll need a Zotero API key from https://www.zotero.org/settings/keys and your 
   }
 }
 ```
+
+**Web API mode** (full read/write, requires API key):
+
+```json
+{
+  "servers": {
+    "zotero-api": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["zotero-api-mcp", "serve"],
+      "env": {
+        "ZOTERO_API_KEY": "<your-api-key>",
+        "ZOTERO_LIBRARY_ID": "<your-user-id>",
+        "ZOTERO_LIBRARY_TYPE": "user"
+      }
+    }
+  }
+}
+```
+
+Get your API key at https://www.zotero.org/settings/keys and find your user ID there too. Set `ZOTERO_LIBRARY_TYPE` to `"group"` if your default library is a group.
 
 ## Tools
 

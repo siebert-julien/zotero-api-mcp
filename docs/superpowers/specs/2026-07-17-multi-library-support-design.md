@@ -87,7 +87,7 @@ Configure once with personal library defaults:
 Query any group on the fly:
 
 ```
-zotero_search_items(query="transformers", library_id="6612507", library_type="group")
-zotero_get_collection_items("ABC12345", library_id="6612507", library_type="group")
+zotero_search_items(query="transformers", library_id="<group-id>", library_type="group")
+zotero_get_collection_items("ABC12345", library_id="<group-id>", library_type="group")
 zotero_search_items(query="ML")  # defaults to personal library
 ```
