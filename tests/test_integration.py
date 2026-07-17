@@ -200,14 +200,20 @@ def _discover_group() -> tuple[str, str] | None:
     """Find a group library with items. Returns (group_id, item_key) or None."""
     if _is_local_mode():
         return None
-    groups_result = zotero_get_groups()
+    try:
+        groups_result = zotero_get_groups()
+    except Exception:
+        return None
     if groups_result["status"] != "ok":
         return None
     for group in groups_result.get("results", []):
         gid = str(group["id"])
         if group.get("items_count", 0) == 0:
             continue
-        search = zotero_search_items(query="", library_id=gid, library_type="group")
+        try:
+            search = zotero_search_items(query="", library_id=gid, library_type="group")
+        except Exception:
+            continue
         if search["status"] == "ok" and search["results"]:
             return gid, search["results"][0]["key"]
     return None
