@@ -114,6 +114,23 @@ You'll need a Zotero API key from https://www.zotero.org/settings/keys and your 
 | Semantic search / AI | ❌ | ❌ | ❌ | ✅ |
 | Dependencies | 6 | 4 | 9 | 97 |
 
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for full setup and guidelines.
+
+```bash
+# Install dependencies (requires uv)
+uv sync --group dev
+
+# Run tests
+just test         # Quick: current Python
+just test-all     # Full: Python 3.12–3.14 via tox
+
+# Version management
+just version      # Show current version
+just bump-patch   # 0.0.1 → 0.0.2, creates git tag + commit
+```
+
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE) for details.

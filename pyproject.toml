@@ -4,9 +4,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zotero-api-mcp"
-version = "0.1.0"
+version = "0.0.1"
 description = "A clean, one-to-one MCP server for the Zotero API — no AI bloat, just the API"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=2.0.0",
     "pyzotero>=1.5.0",
@@ -27,9 +27,9 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
 ]
 
@@ -42,10 +42,30 @@ Issues = "https://github.com/siebert-julien/zotero-api-mcp/issues"
 zotero-api-mcp = "zotero_api_mcp.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0.0"]
+dev = ["pytest>=8.0.0", "tox>=4.0.0", "bump-my-version>=0.24.0"]
+
+[dependency-groups]
+dev = ["pytest>=8.0.0", "tox>=4.0.0", "bump-my-version>=0.24.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/zotero_api_mcp"]
+
+[tool.bumpversion]
+current_version = "0.0.1"
+parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)"
+serialize = ["{major}.{minor}.{patch}"]
+search = "{current_version}"
+replace = "{new_version}"
+regex = false
+tag = true
+tag_name = "{new_version}"
+commit = true
+message = "Bump version: {current_version} → {new_version}"
+
+[[tool.bumpversion.files]]
+filename = "pyproject.toml"
+search = "version = \"{current_version}\""
+replace = "version = \"{new_version}\""
