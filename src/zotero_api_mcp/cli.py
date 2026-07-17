@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 
 from zotero_api_mcp.config import Settings, setup_wizard
 from zotero_api_mcp.client import check_connection
+
+logger = logging.getLogger(__name__)
 
 
 def cmd_serve(args) -> None:
@@ -15,8 +18,7 @@ def cmd_serve(args) -> None:
 
     settings = Settings()
     if not settings.is_configured:
-        print("Error: zotero-api-mcp is not configured.")
-        print("Run 'zotero-api-mcp setup' first.")
+        logger.error("zotero-api-mcp is not configured. Run 'zotero-api-mcp setup' first.")
         sys.exit(1)
 
     server = create_server()
@@ -33,22 +35,22 @@ def cmd_status(args) -> None:
     """Show connection status and configuration."""
     settings = Settings()
 
-    print("=== zotero-api-mcp Status ===\n")
-    print(f"Mode: {'local' if settings.local_mode else 'web'}")
-    print(f"Library ID: {settings.library_id or '(local)'}")
-    print(f"Library Type: {settings.library_type}")
+    logger.info("=== zotero-api-mcp Status ===")
+    logger.info("Mode: %s", "local" if settings.local_mode else "web")
+    logger.info("Library ID: %s", settings.library_id or "(local)")
+    logger.info("Library Type: %s", settings.library_type)
     api_key = settings.api_key.get_secret_value()
-    print(f"API Key: {'configured' if api_key else 'not set'}")
+    logger.info("API Key: %s", "configured" if api_key else "not set")
 
     if settings.is_configured:
-        print("\nChecking connection...")
+        logger.info("Checking connection...")
         status = check_connection()
         if status["connected"]:
-            print("Connection: OK")
+            logger.info("Connection: OK")
         else:
-            print(f"Connection: FAILED — {status.get('error', 'unknown error')}")
+            logger.error("Connection: FAILED — %s", status.get("error", "unknown error"))
     else:
-        print("\nNot configured. Run 'zotero-api-mcp setup' to configure.")
+        logger.warning("Not configured. Run 'zotero-api-mcp setup' to configure.")
 
 
 def main() -> None:

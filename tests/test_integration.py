@@ -24,7 +24,7 @@ from tests.conftest import MockMCP
 TEST_COLLECTION_NAME = "MCP Test"
 ARXIV_ID = "2211.11482"
 EXPECTED_TITLE = (
-    "A Comprehensive Survey on Distributed Training of Graph Neural Networks"
+    "Applications of statistical causal inference in software engineering"
 )
 
 
@@ -124,7 +124,7 @@ def test_get_item_not_found(zot):
     from pyzotero.errors import ResourceNotFoundError
 
     with pytest.raises(ResourceNotFoundError):
-        zotero_get_item("NONEXISTENTKEY123")
+        zotero_get_item("ZZZZZZZZ")
 
 
 def test_search_no_results(zot):
@@ -167,9 +167,10 @@ def test_add_by_arxiv_and_collection(zot, require_write):
         # 5. Verify item details
         detail = zotero_get_item(item_key)
         assert detail["status"] == "ok"
-        assert detail["title"] == EXPECTED_TITLE
-        assert detail["item_type"] == "journalArticle"
-        assert "2211.11482" in detail.get("extra", "")
+        item_data = detail["item"]
+        assert item_data["title"] == EXPECTED_TITLE
+        assert item_data["item_type"] == "journalArticle"
+        assert "2211.11482" in item_data.get("extra", "")
 
     finally:
         _cleanup(zot, item_key, collection_key)

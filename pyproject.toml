@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "zotero-api-mcp"
 version = "0.0.1"
-description = "A clean, one-to-one MCP server for the Zotero API — no AI bloat, just the API"
+description = "A clean, one-to-one MCP server for the Zotero API, just the API"
 requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=2.0.0",

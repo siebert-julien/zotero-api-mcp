@@ -74,11 +74,10 @@ def setup_wizard() -> None:
     from pathlib import Path
 
     env_path = Path(".env")
-    print("=== zotero-api-mcp Setup ===\n")
-
-    print("How do you want to connect to Zotero?\n")
+    print("=== zotero-api-mcp Setup ===")
+    print("How do you want to connect to Zotero?")
     print("  1. Web API (api.zotero.org) — works from any machine")
-    print("  2. Local API (localhost:23119) — requires Zotero running locally\n")
+    print("  2. Local API (localhost:23119) — requires Zotero running locally")
 
     choice = input("Choose [1/2] (default: 1): ").strip() or "1"
 
@@ -87,26 +86,26 @@ def setup_wizard() -> None:
     if choice == "2":
         lines.append("# zotero-api-mcp configuration (local mode)")
         lines.append("ZOTERO_LOCAL=true")
-        print("\nLocal mode selected. Make sure Zotero is running with")
+        print("Local mode selected. Make sure Zotero is running with")
         print("'Allow other applications to access Zotero' enabled in Preferences.")
     else:
-        print("\nYou need a Zotero API key. Create one at:")
-        print("  https://www.zotero.org/settings/keys\n")
+        print("You need a Zotero API key. Create one at:")
+        print("  https://www.zotero.org/settings/keys")
         api_key = getpass.getpass("Zotero API Key: ").strip()
         if not api_key:
-            print("Error: API key is required for web API mode.")
+            logger.error("API key is required for web API mode.")
             sys.exit(1)
 
         library_id = input("Zotero Library ID (User or Group ID): ").strip()
         if not library_id:
-            print("Error: Library ID is required.")
+            logger.error("Library ID is required.")
             sys.exit(1)
 
         lib_type = (
             input("Library type [user/group] (default: user): ").strip() or "user"
         )
         if lib_type not in ("user", "group"):
-            print("Error: Library type must be 'user' or 'group'.")
+            logger.error("Library type must be 'user' or 'group'.")
             sys.exit(1)
 
         lines.append("# zotero-api-mcp configuration")
@@ -114,14 +113,6 @@ def setup_wizard() -> None:
         lines.append(f"ZOTERO_LIBRARY_ID={library_id}")
         lines.append(f"ZOTERO_LIBRARY_TYPE={lib_type}")
 
-        # Show redacted key for confirmation
-        display = api_key
-        if len(display) > 8:
-            display = display[:4] + "..." + display[-4:]
-        print(f"\nAPI Key: {display}")
-        print(f"Library: {library_id}")
-        print("Mode: web")
-
     env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"\nConfiguration written to {env_path.resolve()}")
+    print("Configuration written to %s", env_path.resolve())
     print("Add this file to your .gitignore to avoid committing secrets.")
