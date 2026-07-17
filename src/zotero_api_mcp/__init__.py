@@ -20,7 +20,7 @@ class _VersionFilter(logging.Filter):
 handler = logging.StreamHandler(sys.stderr)
 handler.setFormatter(
     logging.Formatter(
-        "%(asctime)s - %(name)s - %(levelname)s - [v%(version)s] %(message)s"
+        "%(asctime)s - %(name)s - %(levelname)s - [%(version)s] %(message)s"
     )
 )
 handler.addFilter(_VersionFilter())
