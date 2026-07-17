@@ -59,6 +59,11 @@ def main() -> None:
         prog="zotero-api-mcp",
         description="A clean, one-to-one MCP server for the Zotero API",
     )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__import__('zotero_api_mcp').__version__}",
+    )
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # serve
