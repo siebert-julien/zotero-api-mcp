@@ -70,6 +70,9 @@ def register_search_tools(mcp: FastMCP) -> None:
         tag: str = "",
         collection_key: str = "",
         limit: int = 25,
+        *,
+        library_id: str = "",
+        library_type: str = "",
     ) -> dict[str, Any]:
         """Search your Zotero library for items matching various criteria.
 
@@ -144,7 +147,7 @@ def register_search_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid search parameters: %s", e)
             return _err(f"Invalid search parameters: {e}")
         
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Searching Zotero with query='%s', limit=%d", params.query or "", params.limit)
 
         kwargs: dict[str, Any] = {}
@@ -174,7 +177,12 @@ def register_search_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_get_item(item_key: str) -> dict[str, Any]:
+    def zotero_get_item(
+        item_key: str,
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Retrieve full details of a single Zotero item by its unique key.
 
         PURPOSE:
@@ -219,7 +227,7 @@ def register_search_tools(mcp: FastMCP) -> None:
         if not is_valid_key(item_key):
             return _err(f"Invalid item key: {item_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         item = zot.item(item_key)
         children = zot.children(item_key) or []
 
@@ -239,7 +247,12 @@ def register_search_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_get_item_children(item_key: str) -> dict[str, Any]:
+    def zotero_get_item_children(
+        item_key: str,
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """List all notes and file attachments belonging to a Zotero item.
 
         PURPOSE:
@@ -282,7 +295,7 @@ def register_search_tools(mcp: FastMCP) -> None:
         if not is_valid_key(item_key):
             return _err(f"Invalid item key: {item_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         children = zot.children(item_key) or []
 
         notes = []
@@ -311,7 +324,12 @@ def register_search_tools(mcp: FastMCP) -> None:
         return _ok({"notes": notes, "attachments": attachments})
 
     @mcp.tool()
-    def zotero_search_collections(query: str = "") -> dict[str, Any]:
+    def zotero_search_collections(
+        query: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """List all collections in your Zotero library, optionally filtered by name.
 
         PURPOSE:
@@ -355,7 +373,7 @@ def register_search_tools(mcp: FastMCP) -> None:
             >>> zotero_search_collections()
             >>> zotero_search_collections(query="machine learning")
         """
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         collections = paginate(zot, "collections")
 
         results = []
@@ -377,7 +395,11 @@ def register_search_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_get_collection_items(
-        collection_key: str, limit: int = 50
+        collection_key: str,
+        limit: int = 50,
+        *,
+        library_id: str = "",
+        library_type: str = "",
     ) -> dict[str, Any]:
         """Retrieve all items contained within a specific Zotero collection.
 
@@ -418,7 +440,7 @@ def register_search_tools(mcp: FastMCP) -> None:
             return _err(f"Invalid collection key: {collection_key}")
         
         limit = max(MIN_SEARCH_LIMIT, min(limit, MAX_SEARCH_LIMIT))
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Getting items from collection: %s", collection_key)
         items = paginate(zot, "collection_items", collection_key, max_items=limit)
 
@@ -431,7 +453,12 @@ def register_search_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_search_tags(query: str = "") -> dict[str, Any]:
+    def zotero_search_tags(
+        query: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """List all tags in your Zotero library, optionally filtered by name.
 
         PURPOSE:
@@ -469,7 +496,7 @@ def register_search_tools(mcp: FastMCP) -> None:
             >>> zotero_search_tags()
             >>> zotero_search_tags(query="deep")
         """
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         tags = paginate(zot, "tags")
 
         results = []
@@ -491,7 +518,12 @@ def register_search_tools(mcp: FastMCP) -> None:
         return _ok({"query": query, "total": len(results), "results": results})
 
     @mcp.tool()
-    def zotero_get_trash(limit: int = 50) -> dict[str, Any]:
+    def zotero_get_trash(
+        limit: int = 50,
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """List items currently in the Zotero trash (deleted but not yet purged).
 
         PURPOSE:
@@ -524,7 +556,7 @@ def register_search_tools(mcp: FastMCP) -> None:
             >>> zotero_get_trash(limit=10)
         """
         limit = max(MIN_SEARCH_LIMIT, min(limit, MAX_SEARCH_LIMIT))
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         items = paginate(zot, "trash", max_items=limit)
 
         return _ok(
@@ -535,7 +567,11 @@ def register_search_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_get_library_stats() -> dict[str, Any]:
+    def zotero_get_library_stats(
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Get aggregate statistics about your entire Zotero library.
 
         PURPOSE:
@@ -573,7 +609,7 @@ def register_search_tools(mcp: FastMCP) -> None:
         EXAMPLE:
             >>> zotero_get_library_stats()
         """
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         collections = paginate(zot, "collections")
         tags = paginate(zot, "tags")
 
@@ -594,7 +630,11 @@ def register_search_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_get_groups() -> dict[str, Any]:
+    def zotero_get_groups(
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """List all Zotero group libraries you have access to.
 
         PURPOSE:
@@ -633,7 +673,7 @@ def register_search_tools(mcp: FastMCP) -> None:
         EXAMPLE:
             >>> zotero_get_groups()
         """
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         groups = paginate(zot, "groups")
 
         return _ok(

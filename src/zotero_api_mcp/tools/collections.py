@@ -18,7 +18,13 @@ def register_collection_tools(mcp: FastMCP) -> None:
     """Register collection management tools with the MCP app."""
 
     @mcp.tool()
-    def zotero_create_collection(name: str, parent_key: str = "") -> dict[str, Any]:
+    def zotero_create_collection(
+        name: str,
+        parent_key: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Create a new collection (folder) in your Zotero library.
 
         PURPOSE:
@@ -54,7 +60,7 @@ def register_collection_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid parent collection key: %s", parent_key)
             return _err(f"Invalid parent collection key: {parent_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Creating collection: %s", name)
         payload = {"name": name}
         if parent_key:
@@ -70,7 +76,11 @@ def register_collection_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_add_to_collection(
-        item_keys: list[str], collection_key: str
+        item_keys: list[str],
+        collection_key: str,
+        *,
+        library_id: str = "",
+        library_type: str = "",
     ) -> dict[str, Any]:
         """Add one or more items to a Zotero collection.
 
@@ -106,7 +116,7 @@ def register_collection_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid collection key: %s", collection_key)
             return _err(f"Invalid collection key: {collection_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Adding %d items to collection: %s", len(item_keys), collection_key)
 
         def _add_one(key: str) -> None:
@@ -118,7 +128,11 @@ def register_collection_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_remove_from_collection(
-        item_keys: list[str], collection_key: str
+        item_keys: list[str],
+        collection_key: str,
+        *,
+        library_id: str = "",
+        library_type: str = "",
     ) -> dict[str, Any]:
         """Remove one or more items from a Zotero collection.
 
@@ -154,7 +168,7 @@ def register_collection_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid collection key: %s", collection_key)
             return _err(f"Invalid collection key: {collection_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Removing %d items from collection: %s", len(item_keys), collection_key)
 
         def _remove_one(key: str) -> None:

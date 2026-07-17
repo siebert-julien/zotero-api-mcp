@@ -191,3 +191,47 @@ def test_add_by_arxiv_duplicate(zot, require_write):
             pass
     finally:
         _cleanup(zot, item_key, "")
+
+
+# ── Multi-library tests ─────────────────────────────────────────────────────
+
+def test_cross_library_query():
+    """Query a group library using library_id override.
+
+    Uses the Thesis_RPTU group (ID: 6612507) as a known group library.
+    Skips if Zotero web API is not configured.
+    """
+    if _is_local_mode():
+        pytest.skip("Cross-library queries require web API")
+
+    result = zotero_search_items(
+        query="",
+        library_id="6612507",
+        library_type="group",
+    )
+    assert result["status"] == "ok"
+    assert isinstance(result["results"], list)
+    # Group library should have items; if not, the API key may lack access
+    # but the call itself should succeed (status=ok)
+
+
+def test_cross_library_get_item():
+    """Get a specific item from a group library using library_id override."""
+    if _is_local_mode():
+        pytest.skip("Cross-library queries require web API")
+
+    # First, find any item in the group
+    search_result = zotero_search_items(
+        query="",
+        library_id="6612507",
+        library_type="group",
+    )
+    assert search_result["status"] == "ok"
+    assert len(search_result["results"]) > 0, "Group library must have at least one item"
+
+    key = search_result["results"][0]["key"]
+
+    # Now get that item from the group
+    detail = zotero_get_item(key, library_id="6612507", library_type="group")
+    assert detail["status"] == "ok"
+    assert detail["item"]["key"] == key

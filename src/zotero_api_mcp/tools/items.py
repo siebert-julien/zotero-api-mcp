@@ -168,7 +168,13 @@ def register_item_tools(mcp: FastMCP) -> None:
     """Register all item CRUD tools with the MCP app."""
 
     @mcp.tool()
-    def zotero_add_by_doi(doi: str, collection_key: str = "") -> dict[str, Any]:
+    def zotero_add_by_doi(
+        doi: str,
+        collection_key: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Add a scholarly work to your Zotero library using its DOI (Digital Object Identifier).
 
         PURPOSE:
@@ -211,7 +217,7 @@ def register_item_tools(mcp: FastMCP) -> None:
             return _err(f"Invalid DOI: {doi}")
 
         # Check if already in library
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         existing = zot.items(q=normalized, qmode="everything", limit=5)
         for item in existing:
             if item.get("data", {}).get("DOI", "").lower() == normalized.lower():
@@ -249,7 +255,13 @@ def register_item_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_add_by_arxiv(arxiv_id: str, collection_key: str = "") -> dict[str, Any]:
+    def zotero_add_by_arxiv(
+        arxiv_id: str,
+        collection_key: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Add a preprint to your Zotero library using its arXiv identifier.
 
         PURPOSE:
@@ -299,7 +311,7 @@ def register_item_tools(mcp: FastMCP) -> None:
                 aid = m.group(1)
 
         # Check if already in library (search by arXiv ID in extra field)
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         existing = zot.items(q=aid, qmode="everything", limit=5)
         for item in existing:
             extra = item.get("data", {}).get("extra", "")
@@ -395,7 +407,13 @@ def register_item_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_add_by_isbn(isbn: str, collection_key: str = "") -> dict[str, Any]:
+    def zotero_add_by_isbn(
+        isbn: str,
+        collection_key: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Add a book to your Zotero library using its ISBN (International Standard Book Number).
 
         PURPOSE:
@@ -502,7 +520,7 @@ def register_item_tools(mcp: FastMCP) -> None:
             "numPages": str(data.get("number_of_pages", "")),
         }
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         result = _create_item(zot, template)
         if result["status"] == "error":
             return result
@@ -530,6 +548,9 @@ def register_item_tools(mcp: FastMCP) -> None:
         abstract: str = "",
         date: str = "",
         extra: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
     ) -> dict[str, Any]:
         """Update the metadata fields of an existing Zotero library item.
 
@@ -568,7 +589,7 @@ def register_item_tools(mcp: FastMCP) -> None:
         if not is_valid_key(item_key):
             return _err(f"Invalid item key: {item_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         item = zot.item(item_key)
 
         # Copy to avoid mutating pyzotero's internal dict
@@ -600,7 +621,12 @@ def register_item_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_delete_items(item_keys: list[str]) -> dict[str, Any]:
+    def zotero_delete_items(
+        item_keys: list[str],
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Move one or more Zotero items to the trash.
 
         PURPOSE:
@@ -629,7 +655,7 @@ def register_item_tools(mcp: FastMCP) -> None:
         EXAMPLE:
             >>> zotero_delete_items(["ABC12345", "DEF67890"])
         """
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
 
         def _delete_one(key: str) -> None:
             zot.delete_item(zot.item(key))

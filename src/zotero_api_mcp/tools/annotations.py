@@ -17,7 +17,12 @@ def register_annotation_tools(mcp: FastMCP) -> None:
     """Register annotation tools with the MCP app."""
 
     @mcp.tool()
-    def zotero_read_annotations(item_key: str) -> dict[str, Any]:
+    def zotero_read_annotations(
+        item_key: str,
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Read all PDF annotations (highlights, notes, comments) for a Zotero item.
 
         PURPOSE:
@@ -70,7 +75,7 @@ def register_annotation_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid item key: %s", item_key)
             return _err(f"Invalid item key: {item_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Reading annotations for item: %s", item_key)
         children = zot.children(item_key) or []
 

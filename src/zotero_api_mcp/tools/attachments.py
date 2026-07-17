@@ -29,6 +29,9 @@ def register_attachment_tools(mcp: FastMCP) -> None:
         file_path: str = "",
         url: str = "",
         title: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
     ) -> dict[str, Any]:
         """Attach a local file or a web link to an existing Zotero item.
 
@@ -85,7 +88,7 @@ def register_attachment_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid item key: %s", item_key)
             return _err(f"Invalid item key: {item_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Adding attachment to item: %s", item_key)
 
         if file_path:
@@ -139,7 +142,12 @@ def register_attachment_tools(mcp: FastMCP) -> None:
         return _err("Either file_path or url must be provided")
 
     @mcp.tool()
-    def zotero_read_attachment(attachment_key: str) -> dict[str, Any]:
+    def zotero_read_attachment(
+        attachment_key: str,
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Get detailed information about a Zotero attachment item.
 
         PURPOSE:
@@ -187,7 +195,7 @@ def register_attachment_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid attachment key: %s", attachment_key)
             return _err(f"Invalid attachment key: {attachment_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Reading attachment: %s", attachment_key)
         item = zot.item(attachment_key)
         data = item.get("data", {})

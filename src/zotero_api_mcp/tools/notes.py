@@ -17,7 +17,13 @@ def register_note_tools(mcp: FastMCP) -> None:
     """Register note tools with the MCP app."""
 
     @mcp.tool()
-    def zotero_add_note(item_key: str, note_text: str) -> dict[str, Any]:
+    def zotero_add_note(
+        item_key: str,
+        note_text: str,
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Add a text note to an existing Zotero item.
 
         PURPOSE:
@@ -57,7 +63,7 @@ def register_note_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid item key: %s", item_key)
             return _err(f"Invalid item key: {item_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Adding note to item: %s", item_key)
         template = zot.item_template("note")
         template["note"] = note_text
@@ -72,7 +78,12 @@ def register_note_tools(mcp: FastMCP) -> None:
         return _err(str(result))
 
     @mcp.tool()
-    def zotero_read_note(note_key: str) -> dict[str, Any]:
+    def zotero_read_note(
+        note_key: str,
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
         """Read the full content of a Zotero note by its key.
 
         PURPOSE:
@@ -112,7 +123,7 @@ def register_note_tools(mcp: FastMCP) -> None:
             logger.warning("Invalid note key: %s", note_key)
             return _err(f"Invalid note key: {note_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         logger.info("Reading note: %s", note_key)
         note = zot.item(note_key)
         data = note.get("data", {})
