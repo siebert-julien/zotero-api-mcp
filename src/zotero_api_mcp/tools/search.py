@@ -71,19 +71,69 @@ def register_search_tools(mcp: FastMCP) -> None:
         collection_key: str = "",
         limit: int = 25,
     ) -> dict[str, Any]:
-        """Search Zotero items by query, type, tag, or collection.
+        """Search your Zotero library for items matching various criteria.
 
-        Args:
-            query: Search text (matches title, creator, abstract, etc.)
-            item_type: Filter by item type (e.g. 'journalArticle', 'book')
-            tag: Filter by tag name
-            collection_key: Filter by collection key
-            limit: Maximum results (1-100)
+        PURPOSE:
+            The primary tool for finding items in your Zotero library. Supports
+            full-text search across titles, creators, abstracts, and metadata,
+            with optional filters by item type, tag, or collection.
 
-        Returns:
-            Dict with 'query', 'total', and 'results' list
+        WHEN TO USE:
+            - User asks to find papers on a topic (e.g., "find papers about machine learning")
+            - User wants to list items of a certain type (e.g., "show me all books")
+            - User wants to find items with a specific tag
+            - User wants to browse items within a collection
+            - Any time the user needs to discover what's in their Zotero library
 
-        Example:
+        INPUT:
+            query (str, optional): Free-text search string. Matches against title, creator
+                   names, abstract, and other metadata fields.
+            item_type (str, optional): Filter by Zotero item type. Common values:
+                   "journalArticle", "book", "bookSection", "conferencePaper",
+                   "thesis", "report", "preprint", "webpage".
+            tag (str, optional): Filter to items with this exact tag name.
+            collection_key (str, optional): An 8-character collection key. If provided,
+                   only items within that collection are returned.
+            limit (int, optional): Maximum number of results to return (1-100, default 25).
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "query": "<search query>",
+                "total": <number of results>,
+                "results": [
+                    {
+                        "key": "<8-char-key>",
+                        "version": <int>,
+                        "item_type": "journalArticle",
+                        "title": "...",
+                        "date": "...",
+                        "date_added": "...",
+                        "date_modified": "...",
+                        "creators": "LastName, FirstName; ...",
+                        "abstract": "<truncated to 500 chars>",
+                        "truncated": true/false,
+                        "publication": "...",
+                        "doi": "...",
+                        "url": "...",
+                        "tags": ["tag1", "tag2"],
+                        "collections": ["<key1>", ...],
+                        "extra": "..."
+                    },
+                    ...
+                ]
+            }
+            On invalid params: {"status": "error", "message": "Invalid search parameters: ..."}
+            On invalid collection: {"status": "error", "message": "Invalid collection key: ..."}
+
+        BEHAVIOR:
+            - Abstracts are truncated to 500 characters (check "truncated" field)
+            - Creator names are formatted as "LastName, FirstName" separated by semicolons
+            - When collection_key is provided, searches within that collection only
+            - When no query is given, returns recent items (sorted by date added)
+            - Results are paginated automatically; limit controls the max returned
+
+        EXAMPLE:
             >>> zotero_search_items(query="machine learning", limit=10)
             >>> zotero_search_items(item_type="journalArticle", tag="deep-learning")
             >>> zotero_search_items(collection_key="ABC12345", limit=50)
@@ -125,15 +175,45 @@ def register_search_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_get_item(item_key: str) -> dict[str, Any]:
-        """Get full details for a specific Zotero item by its key.
+        """Retrieve full details of a single Zotero item by its unique key.
 
-        Args:
-            item_key: The 8-character Zotero item key
+        PURPOSE:
+            Fetches the complete metadata for a specific item, including all fields
+            (title, creators, abstract, publication, DOI, URL, tags, collections, extra)
+            plus a list of its child items (notes, attachments, annotations).
 
-        Returns:
-            Dict with item details including title, creators, abstract, etc.
+        WHEN TO USE:
+            - User asks for details about a specific paper/item
+            - After searching, user wants to see the full record of a result
+            - User provides an 8-character item key and wants to inspect it
+            - Before updating or annotating an item, to see its current state
 
-        Example:
+        INPUT:
+            item_key (str): The 8-character Zotero item key.
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "item": { <full item metadata, same format as search results> },
+                "children": [
+                    {
+                        "key": "<child-key>",
+                        "item_type": "note|attachment|annotation",
+                        "title": "...",
+                        "content_type": "..."
+                    },
+                    ...
+                ]
+            }
+            On invalid key: {"status": "error", "message": "Invalid item key: ..."}
+
+        BEHAVIOR:
+            - Validates the item key format
+            - Returns the full item metadata (same format as zotero_search_items results)
+            - Also returns child items (notes, file attachments, PDF annotations)
+            - Abstracts are truncated to 500 characters
+
+        EXAMPLE:
             >>> zotero_get_item("ABC12345")
         """
         if not is_valid_key(item_key):
@@ -160,10 +240,44 @@ def register_search_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_get_item_children(item_key: str) -> dict[str, Any]:
-        """Get notes and attachments for a Zotero item.
+        """List all notes and file attachments belonging to a Zotero item.
 
-        Args:
-            item_key: The 8-character Zotero item key
+        PURPOSE:
+            Retrieves the child items (notes and attachments) of a parent item.
+            This is useful for discovering what notes have been added and what
+            files (PDFs, etc.) are attached to a given library entry.
+
+        WHEN TO USE:
+            - User wants to see what notes exist on a paper
+            - User wants to find attached PDF files for an item
+            - Before reading annotations, to find the attachment keys
+            - Checking if a paper has associated files
+
+        INPUT:
+            item_key (str): The 8-character key of the parent Zotero item.
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "notes": [
+                    {"key": "<note-key>", "note": "<html content>", "date_added": "..."},
+                    ...
+                ],
+                "attachments": [
+                    {"key": "<att-key>", "title": "...", "content_type": "...", "filename": "...", "url": "..."},
+                    ...
+                ]
+            }
+            On invalid key: {"status": "error", "message": "Invalid item key: ..."}
+
+        BEHAVIOR:
+            - Validates the item key format
+            - Separates children into "notes" and "attachments" lists
+            - Note content is returned as HTML (Zotero's native format)
+            - Attachments include filename, content type, and URL if it's a linked attachment
+
+        EXAMPLE:
+            >>> zotero_get_item_children("ABC12345")
         """
         if not is_valid_key(item_key):
             return _err(f"Invalid item key: {item_key}")
@@ -198,10 +312,48 @@ def register_search_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_search_collections(query: str = "") -> dict[str, Any]:
-        """List or search Zotero collections.
+        """List all collections in your Zotero library, optionally filtered by name.
 
-        Args:
-            query: Optional search text to filter collections by name
+        PURPOSE:
+            Retrieves all collections (folders) in your library. Use this to discover
+            available collection keys for use with other tools, or to browse your
+            organizational structure.
+
+        WHEN TO USE:
+            - User asks "what collections/folders do I have?"
+            - Before using collection_key in other tools, to find the right key
+            - User wants to find a specific collection by name
+            - Exploring the library's organizational structure
+
+        INPUT:
+            query (str, optional): Filter collections by name (case-insensitive substring match).
+                   If omitted, returns ALL collections.
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "query": "<filter>",
+                "total": <count>,
+                "results": [
+                    {
+                        "key": "<8-char-key>",
+                        "name": "Collection Name",
+                        "parent_key": "<parent-key or empty>",
+                        "item_count": <number of items in collection>
+                    },
+                    ...
+                ]
+            }
+
+        BEHAVIOR:
+            - Returns ALL collections when query is empty
+            - Filtering is case-insensitive substring match on collection name
+            - Includes the parent collection key for nested collections
+            - Includes the number of items in each collection
+
+        EXAMPLE:
+            >>> zotero_search_collections()
+            >>> zotero_search_collections(query="machine learning")
         """
         zot = get_zotero_client()
         collections = paginate(zot, "collections")
@@ -227,16 +379,37 @@ def register_search_tools(mcp: FastMCP) -> None:
     def zotero_get_collection_items(
         collection_key: str, limit: int = 50
     ) -> dict[str, Any]:
-        """Get items in a specific Zotero collection.
+        """Retrieve all items contained within a specific Zotero collection.
 
-        Args:
-            collection_key: The 8-character collection key
-            limit: Maximum results (1-100)
+        PURPOSE:
+            Lists all items that belong to a given collection. This is the primary
+            way to browse the contents of a collection/folder.
 
-        Returns:
-            Dict with 'collection_key', 'total', and 'results' list
+        WHEN TO USE:
+            - User wants to see what's in a specific collection
+            - After finding a collection via zotero_search_collections, user wants its contents
+            - User says "show me the papers in my X folder"
 
-        Example:
+        INPUT:
+            collection_key (str): The 8-character key of the collection to browse.
+            limit (int, optional): Maximum number of items to return (1-100, default 50).
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "collection_key": "<key>",
+                "total": <count>,
+                "results": [ <item objects, same format as zotero_search_items> ]
+            }
+            On invalid key: {"status": "error", "message": "Invalid collection key: ..."}
+
+        BEHAVIOR:
+            - Validates the collection key format
+            - Returns items in the same format as zotero_search_items
+            - Abstracts are truncated to 500 characters
+            - Limit is clamped to the range 1-100
+
+        EXAMPLE:
             >>> zotero_get_collection_items("ABC12345")
             >>> zotero_get_collection_items("ABC12345", limit=100)
         """
@@ -259,10 +432,42 @@ def register_search_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_search_tags(query: str = "") -> dict[str, Any]:
-        """List or search Zotero tags.
+        """List all tags in your Zotero library, optionally filtered by name.
 
-        Args:
-            query: Optional search text to filter tags by name
+        PURPOSE:
+            Retrieves all tags used across your library. Tags are labels you can
+            assign to items for categorization. Use this to discover available
+            tags before filtering items by tag.
+
+        WHEN TO USE:
+            - User asks "what tags do I have?"
+            - Before using tag filters in zotero_search_items
+            - Exploring the library's tagging system
+            - Finding tags related to a topic
+
+        INPUT:
+            query (str, optional): Filter tags by name (case-insensitive substring match).
+                   If omitted, returns ALL tags.
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "query": "<filter>",
+                "total": <count>,
+                "results": [
+                    {"tag": "tag-name", "item_count": <number of items with this tag>},
+                    ...
+                ]
+            }
+
+        BEHAVIOR:
+            - Returns ALL tags when query is empty
+            - Filtering is case-insensitive substring match on tag name
+            - Includes the count of items using each tag
+
+        EXAMPLE:
+            >>> zotero_search_tags()
+            >>> zotero_search_tags(query="deep")
         """
         zot = get_zotero_client()
         tags = paginate(zot, "tags")
@@ -287,10 +492,36 @@ def register_search_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_get_trash(limit: int = 50) -> dict[str, Any]:
-        """List items in the Zotero trash.
+        """List items currently in the Zotero trash (deleted but not yet purged).
 
-        Args:
-            limit: Maximum results (1-100)
+        PURPOSE:
+            Retrieves items that have been moved to the trash. Items in trash
+            can be recovered through the Zotero desktop app. This is useful for
+            reviewing what has been recently deleted.
+
+        WHEN TO USE:
+            - User asks "what's in my trash?"
+            - User wants to review recently deleted items before permanent removal
+            - Checking if a specific item was accidentally deleted
+
+        INPUT:
+            limit (int, optional): Maximum number of trash items to return (1-100, default 50).
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "total": <count>,
+                "results": [ <item objects, same format as zotero_search_items> ]
+            }
+
+        BEHAVIOR:
+            - Returns items in the same format as zotero_search_items
+            - Limit is clamped to the range 1-100
+            - Only shows items in trash, not permanently deleted items
+
+        EXAMPLE:
+            >>> zotero_get_trash()
+            >>> zotero_get_trash(limit=10)
         """
         limit = max(MIN_SEARCH_LIMIT, min(limit, MAX_SEARCH_LIMIT))
         zot = get_zotero_client()
@@ -305,7 +536,43 @@ def register_search_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_get_library_stats() -> dict[str, Any]:
-        """Get statistics about the Zotero library."""
+        """Get aggregate statistics about your entire Zotero library.
+
+        PURPOSE:
+            Provides a high-level overview of your library: total counts of items,
+            collections, and tags, plus a breakdown of items by type (e.g., how many
+            journal articles, books, etc.).
+
+        WHEN TO USE:
+            - User asks "how many papers do I have?"
+            - User wants an overview of their library composition
+            - Before performing bulk operations, to understand library size
+            - User asks "what types of items are in my library?"
+
+        INPUT:
+            None.
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "total_items": <int>,
+                "total_collections": <int>,
+                "total_tags": <int>,
+                "items_by_type": {
+                    "journalArticle": <count>,
+                    "book": <count>,
+                    ...
+                }
+            }
+
+        BEHAVIOR:
+            - Counts all items, collections, and tags in the library
+            - Groups items by their itemType for the breakdown
+            - May be slower on very large libraries (fetches all items up to DEFAULT_MAX_ITEMS)
+
+        EXAMPLE:
+            >>> zotero_get_library_stats()
+        """
         zot = get_zotero_client()
         collections = paginate(zot, "collections")
         tags = paginate(zot, "tags")
@@ -328,7 +595,44 @@ def register_search_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_get_groups() -> dict[str, Any]:
-        """List Zotero group libraries."""
+        """List all Zotero group libraries you have access to.
+
+        PURPOSE:
+            Retrieves all shared/group libraries. Zotero groups allow multiple
+            users to collaborate on a shared library. This tool lists all groups
+            you belong to with their names, descriptions, and item counts.
+
+        WHEN TO USE:
+            - User asks "what groups am I in?"
+            - User wants to access a shared/group library
+            - Discovering available collaborative libraries
+
+        INPUT:
+            None.
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "total": <count>,
+                "results": [
+                    {
+                        "id": <group-id>,
+                        "name": "Group Name",
+                        "description": "...",
+                        "items_count": <int>
+                    },
+                    ...
+                ]
+            }
+
+        BEHAVIOR:
+            - Returns all groups the authenticated user belongs to
+            - Includes group name, description, and total item count
+            - Group IDs are numeric (different from item/collection keys)
+
+        EXAMPLE:
+            >>> zotero_get_groups()
+        """
         zot = get_zotero_client()
         groups = paginate(zot, "groups")
 

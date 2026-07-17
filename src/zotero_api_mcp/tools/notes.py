@@ -18,18 +18,40 @@ def register_note_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_add_note(item_key: str, note_text: str) -> dict[str, Any]:
-        """Add a note to a Zotero item.
+        """Add a text note to an existing Zotero item.
 
-        Args:
-            item_key: The 8-character parent item key
-            note_text: The note content (supports HTML)
+        PURPOSE:
+            Creates a new note and attaches it as a child of the specified item.
+            Notes support HTML formatting for rich text (bold, italic, lists, links).
+            This is the primary way to add your own comments, summaries, or
+            observations to a library entry.
 
-        Returns:
-            Dict with 'note_key' and 'parent_key'
+        WHEN TO USE:
+            - User wants to add a comment or summary to a paper
+            - User wants to record their thoughts about a specific item
+            - Adding reading notes or key takeaways to a reference
+            - User says "add a note to this paper saying..."
 
-        Example:
-            >>> zotero_add_note("ABC12345", "This is an important paper!")
-            >>> zotero_add_note("ABC12345", "<p>HTML <strong>notes</strong> supported</p>")
+        INPUT:
+            item_key (str): The 8-character key of the parent Zotero item.
+            note_text (str): The note content. Supports HTML tags for formatting
+                   (e.g., "<p>Paragraph</p>", "<b>bold</b>", "<i>italic</i>").
+                   Plain text is also accepted and will be wrapped in <p> tags.
+
+        OUTPUT:
+            On success: {"status": "ok", "note_key": "<new-8-char-key>", "parent_key": "<item-key>"}
+            On invalid key: {"status": "error", "message": "Invalid item key: ..."}
+            On API failure: {"status": "error", "message": "<error details>"}
+
+        BEHAVIOR:
+            - Validates the parent item key format
+            - Creates a child note item under the parent
+            - Returns the newly assigned note key for future reference
+            - Notes are stored as HTML in Zotero
+
+        EXAMPLE:
+            >>> zotero_add_note("ABC12345", "This paper introduces a novel approach to...")
+            >>> zotero_add_note("ABC12345", "<p>Key findings:</p><ul><li>Finding 1</li><li>Finding 2</li></ul>")
         """
         if not is_valid_key(item_key):
             logger.warning("Invalid item key: %s", item_key)
@@ -51,10 +73,40 @@ def register_note_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_read_note(note_key: str) -> dict[str, Any]:
-        """Read a Zotero note's content.
+        """Read the full content of a Zotero note by its key.
 
-        Args:
-            note_key: The 8-character note item key
+        PURPOSE:
+            Retrieves the complete content of a note, including any HTML formatting.
+            Use this to read notes that were found via zotero_get_item_children
+            or when you have a specific note key.
+
+        WHEN TO USE:
+            - User wants to read a specific note's content
+            - After finding notes via zotero_get_item_children, to read full content
+            - User provides a note key and wants to see what it says
+
+        INPUT:
+            note_key (str): The 8-character key of the note item.
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "key": "<note-key>",
+                "note": "<HTML content of the note>",
+                "title": "<note title if any>",
+                "date_added": "<ISO timestamp>",
+                "date_modified": "<ISO timestamp>"
+            }
+            On invalid key: {"status": "error", "message": "Invalid note key: ..."}
+
+        BEHAVIOR:
+            - Validates the note key format
+            - Returns the full note content as HTML
+            - Includes creation and modification timestamps
+            - Note content preserves Zotero's HTML formatting
+
+        EXAMPLE:
+            >>> zotero_read_note("NOTE1234")
         """
         if not is_valid_key(note_key):
             logger.warning("Invalid note key: %s", note_key)

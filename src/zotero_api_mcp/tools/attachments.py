@@ -30,20 +30,56 @@ def register_attachment_tools(mcp: FastMCP) -> None:
         url: str = "",
         title: str = "",
     ) -> dict[str, Any]:
-        """Attach a file or URL to a Zotero item.
+        """Attach a local file or a web link to an existing Zotero item.
 
-        Args:
-            item_key: The 8-character parent item key
-            file_path: Path to a local file to attach (max 50 MB)
-            url: URL to attach as a linked URL
-            title: Optional title for the attachment
+        PURPOSE:
+            Adds a file (PDF, image, etc.) from your local filesystem or a URL link
+            to a library item. For local files, the file is uploaded to Zotero's
+            storage. For URLs, a linked URL attachment is created.
 
-        Returns:
-            Dict with attachment details
+        WHEN TO USE:
+            - User wants to attach a PDF to a paper entry
+            - User has a file on disk they want to associate with a Zotero item
+            - User wants to link an external web resource to an item
+            - After creating an item, user wants to add the full-text PDF
 
-        Example:
-            >>> zotero_add_attachment("ABC12345", file_path="/path/to/file.pdf")
-            >>> zotero_add_attachment("ABC12345", url="https://example.com/paper.pdf", title="Example Paper")
+        INPUT:
+            item_key (str): The 8-character key of the parent Zotero item.
+            file_path (str, optional): Absolute or relative path to a local file.
+                       Maximum file size is 50 MB.
+            url (str, optional): A URL to attach as a linked resource.
+            title (str, optional): Custom title for the attachment. If omitted,
+                       the filename or URL is used as the title.
+
+            NOTE: You must provide exactly one of file_path or url.
+
+        OUTPUT:
+            For file attachment success: {
+                "status": "ok",
+                "parent_key": "<key>",
+                "filename": "<filename>",
+                "success": true
+            }
+            For URL attachment success: {
+                "status": "ok",
+                "attachment_key": "<new-attachment-key>",
+                "parent_key": "<key>"
+            }
+            On file not found: {"status": "error", "message": "File not found: ..."}
+            On file too large: {"status": "error", "message": "File too large: X MB (max 50 MB)"}
+            On missing input: {"status": "error", "message": "Either file_path or url must be provided"}
+            On invalid key: {"status": "error", "message": "Invalid item key: ..."}
+
+        BEHAVIOR:
+            - Validates the parent item key format
+            - For file_path: checks file exists and size <= 50 MB before uploading
+            - For url: creates a "linked_url" type attachment (no file upload)
+            - File uploads use Zotero's attachment_both method (uploads + links)
+            - Only one of file_path or url is processed; file_path takes precedence
+
+        EXAMPLE:
+            >>> zotero_add_attachment("ABC12345", file_path="/path/to/paper.pdf")
+            >>> zotero_add_attachment("ABC12345", url="https://example.com/paper.pdf", title="Full Text")
         """
         if not is_valid_key(item_key):
             logger.warning("Invalid item key: %s", item_key)
@@ -104,10 +140,48 @@ def register_attachment_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def zotero_read_attachment(attachment_key: str) -> dict[str, Any]:
-        """Get information about a Zotero attachment.
+        """Get detailed information about a Zotero attachment item.
 
-        Args:
-            attachment_key: The 8-character attachment item key
+        PURPOSE:
+            Retrieves metadata about an attachment (file or link) including its
+            filename, content type, file size, MD5 hash, and link mode. This is
+            useful for inspecting attachment properties before downloading or
+            processing files.
+
+        WHEN TO USE:
+            - User wants to see details about a specific attachment
+            - Before downloading a file, to check its size and type
+            - Checking whether an attachment is a stored file or a linked URL
+            - Verifying file integrity via MD5 hash
+
+        INPUT:
+            attachment_key (str): The 8-character key of the attachment item.
+
+        OUTPUT:
+            On success: {
+                "status": "ok",
+                "key": "<attachment-key>",
+                "title": "<attachment title>",
+                "content_type": "<MIME type e.g. application/pdf>",
+                "filename": "<original filename>",
+                "url": "<URL if linked attachment>",
+                "md5": "<MD5 hash>",
+                "mtime": "<modification timestamp>",
+                "file_size": <bytes as integer>,
+                "link_mode": "imported_file|linked_file|linked_url"
+            }
+            On invalid key: {"status": "error", "message": "Invalid attachment key: ..."}
+
+        BEHAVIOR:
+            - Validates the attachment key format
+            - Returns all available metadata fields for the attachment
+            - link_mode indicates how the attachment is stored:
+              - "imported_file": file stored in Zotero's storage
+              - "linked_file": file linked from local filesystem
+              - "linked_url": web URL reference
+
+        EXAMPLE:
+            >>> zotero_read_attachment("XYZ12345")
         """
         if not is_valid_key(attachment_key):
             logger.warning("Invalid attachment key: %s", attachment_key)
