@@ -26,23 +26,39 @@ from zotero_api_mcp.constants import (
 logger = logging.getLogger(__name__)
 
 
-def get_web_client(settings: Settings) -> zotero.Zotero:
+def get_web_client(
+    settings: Settings,
+    library_id: str | None = None,
+    library_type: str | None = None,
+) -> zotero.Zotero:
     """Create a Zotero client for the web API.
+
+    Args:
+        settings: Configuration settings with API key and defaults.
+        library_id: Override the default library ID (user or group ID).
+        library_type: Override the default library type ("user" or "group").
 
     Note: API key is accessed once and never logged.
     """
     try:
         api_key = settings.api_key.get_secret_value()
-        if not api_key or not settings.library_id:
+        effective_id = library_id or settings.library_id
+        effective_type = library_type or settings.library_type
+
+        if not api_key or not effective_id:
             logger.error("Missing required credentials for web API")
             raise ValueError(
                 "ZOTERO_API_KEY and ZOTERO_LIBRARY_ID are required for web API mode. "
                 "Run 'zotero-api-mcp setup' to configure."
             )
-        logger.debug("Creating web API client for library %s", settings.library_id)
+        logger.debug(
+            "Creating web API client for library %s (type=%s)",
+            effective_id,
+            effective_type,
+        )
         return zotero.Zotero(
-            library_id=settings.library_id,
-            library_type=settings.library_type,
+            library_id=effective_id,
+            library_type=effective_type,
             api_key=api_key,
         )
     except Exception as e:
@@ -67,12 +83,31 @@ def get_local_client() -> zotero.Zotero:
     )
 
 
-def get_zotero_client() -> zotero.Zotero:
-    """Get the appropriate Zotero client based on configuration."""
+def get_zotero_client(
+    library_id: str | None = None,
+    library_type: str | None = None,
+) -> zotero.Zotero:
+    """Get the appropriate Zotero client based on configuration.
+
+    Args:
+        library_id: Override the default library ID (user or group ID).
+                    When None or empty, uses ZOTERO_LIBRARY_ID from config.
+        library_type: Override the default library type ("user" or "group").
+                      When None or empty, uses ZOTERO_LIBRARY_TYPE from config.
+
+    In local mode, overrides are ignored — the local API only supports
+    the logged-in user's library.
+    """
     settings = Settings()
     if settings.local_mode:
+        if library_id or library_type:
+            logger.warning(
+                "Library overrides ignored in local mode (library_id=%s, library_type=%s)",
+                library_id,
+                library_type,
+            )
         return get_local_client()
-    return get_web_client(settings)
+    return get_web_client(settings, library_id=library_id, library_type=library_type)
 
 
 @retry(

@@ -168,17 +168,47 @@ def register_item_tools(mcp: FastMCP) -> None:
     """Register all item CRUD tools with the MCP app."""
 
     @mcp.tool()
-    def zotero_add_by_doi(doi: str, collection_key: str = "") -> dict[str, Any]:
-        """Add a paper to Zotero by its DOI. Fetches metadata from CrossRef.
+    def zotero_add_by_doi(
+        doi: str,
+        collection_key: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
+        """Add a scholarly work to your Zotero library using its DOI (Digital Object Identifier).
 
-        Args:
-            doi: The DOI of the paper (e.g. '10.1038/nature12373')
-            collection_key: Optional collection key to add the item to
+        PURPOSE:
+            Looks up a paper/article by DOI via the CrossRef API, retrieves full bibliographic
+            metadata (title, authors, journal, abstract, date, volume, pages, etc.), creates a
+            new item in your Zotero library, and optionally adds it to a collection.
 
-        Returns:
-            Dict with 'item_key', 'title', and 'doi'
+        WHEN TO USE:
+            - User provides a DOI and wants to save the paper to Zotero
+            - User wants to import a paper with complete metadata from CrossRef
+            - User mentions a DOI like "10.xxxx/..." or a doi.org URL
 
-        Example:
+        INPUT:
+            doi (str): The DOI string. Accepts raw DOIs ("10.1038/nature12373"),
+                       doi.org URLs ("https://doi.org/10.1038/nature12373"),
+                       or "doi:" prefixed strings.
+            collection_key (str, optional): An 8-character Zotero collection key.
+                       If provided, the newly created item is added to that collection.
+
+        OUTPUT:
+            On success: {"status": "ok", "item_key": "<8-char-key>", "title": "...", "doi": "..."}
+            On duplicate: {"status": "error", "message": "DOI already exists in library: <key>"}
+            On invalid DOI: {"status": "error", "message": "Invalid DOI: ..."}
+            On fetch failure: {"status": "error", "message": "Could not fetch metadata for DOI: ..."}
+
+        BEHAVIOR:
+            - Normalizes the DOI (strips URL prefixes, "doi:" prefix, whitespace)
+            - Checks for duplicates: if the DOI already exists in the library, returns an error
+            - Fetches metadata from api.crossref.org
+            - Maps CrossRef item types to Zotero types (journal-article, book, book-chapter, proceedings)
+            - Creates the item via the Zotero API
+            - Optionally adds the item to the specified collection
+
+        EXAMPLE:
             >>> zotero_add_by_doi("10.1038/nature12373")
             >>> zotero_add_by_doi("10.1038/nature12373", collection_key="ABC12345")
         """
@@ -187,7 +217,7 @@ def register_item_tools(mcp: FastMCP) -> None:
             return _err(f"Invalid DOI: {doi}")
 
         # Check if already in library
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         existing = zot.items(q=normalized, qmode="everything", limit=5)
         for item in existing:
             if item.get("data", {}).get("DOI", "").lower() == normalized.lower():
@@ -225,17 +255,47 @@ def register_item_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_add_by_arxiv(arxiv_id: str, collection_key: str = "") -> dict[str, Any]:
-        """Add a paper to Zotero by its arXiv ID.
+    def zotero_add_by_arxiv(
+        arxiv_id: str,
+        collection_key: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
+        """Add a preprint to your Zotero library using its arXiv identifier.
 
-        Args:
-            arxiv_id: The arXiv ID (e.g. '2301.12345' or 'arxiv:2301.12345')
-            collection_key: Optional collection key to add the item to
+        PURPOSE:
+            Looks up a paper by its arXiv ID via the arXiv API, retrieves bibliographic
+            metadata (title, authors, abstract, publication date), creates a new item in
+            your Zotero library, and optionally adds it to a collection.
 
-        Returns:
-            Dict with 'item_key', 'title', and 'arxiv_id'
+        WHEN TO USE:
+            - User provides an arXiv ID like "2301.12345" or an arxiv.org URL
+            - User wants to import a preprint from arXiv
+            - User mentions "arxiv" followed by an identifier
 
-        Example:
+        INPUT:
+            arxiv_id (str): The arXiv identifier. Accepts raw IDs ("2301.12345"),
+                           "arxiv:" prefixed strings ("arxiv:2301.12345"),
+                           or arXiv URLs ("https://arxiv.org/abs/2301.12345").
+            collection_key (str, optional): An 8-character Zotero collection key.
+                           If provided, the newly created item is added to that collection.
+
+        OUTPUT:
+            On success: {"status": "ok", "item_key": "<8-char-key>", "title": "...", "arxiv_id": "..."}
+            On duplicate: {"status": "error", "message": "arXiv ID already exists in library: <key>"}
+            On API failure: {"status": "error", "message": "arXiv API request failed: ..."}
+            On not found: {"status": "error", "message": "No arXiv entry found for: ..."}
+
+        BEHAVIOR:
+            - Normalizes the arXiv ID (strips "arxiv:" prefix, extracts ID from URLs)
+            - Checks for duplicates by searching the "extra" field for "arXiv: <id>"
+            - Fetches metadata from export.arxiv.org (Atom XML API)
+            - Parses the XML response for title, authors, abstract, and publication date
+            - Creates the item as type "journalArticle" with the arXiv URL and ID in extra
+            - Optionally adds the item to the specified collection
+
+        EXAMPLE:
             >>> zotero_add_by_arxiv("2301.12345")
             >>> zotero_add_by_arxiv("arxiv:2301.12345", collection_key="ABC12345")
         """
@@ -251,7 +311,7 @@ def register_item_tools(mcp: FastMCP) -> None:
                 aid = m.group(1)
 
         # Check if already in library (search by arXiv ID in extra field)
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         existing = zot.items(q=aid, qmode="everything", limit=5)
         for item in existing:
             extra = item.get("data", {}).get("extra", "")
@@ -347,17 +407,47 @@ def register_item_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_add_by_isbn(isbn: str, collection_key: str = "") -> dict[str, Any]:
-        """Add a book to Zotero by its ISBN.
+    def zotero_add_by_isbn(
+        isbn: str,
+        collection_key: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
+        """Add a book to your Zotero library using its ISBN (International Standard Book Number).
 
-        Args:
-            isbn: The ISBN (10 or 13 digits)
-            collection_key: Optional collection key to add the item to
+        PURPOSE:
+            Looks up a book by its ISBN via the OpenLibrary API, retrieves bibliographic
+            metadata (title, authors, publisher, publication date, page count), creates a
+            new item in your Zotero library, and optionally adds it to a collection.
 
-        Returns:
-            Dict with 'item_key', 'title', and 'isbn'
+        WHEN TO USE:
+            - User provides an ISBN (10-digit or 13-digit) and wants to save the book
+            - User wants to import a book with metadata from OpenLibrary
+            - User mentions "ISBN" followed by a number
 
-        Example:
+        INPUT:
+            isbn (str): The ISBN. Accepts raw digits ("9780134685991"),
+                       hyphenated format ("978-0-13-468599-1"),
+                       or "isbn:" prefixed strings.
+            collection_key (str, optional): An 8-character Zotero collection key.
+                           If provided, the newly created item is added to that collection.
+
+        OUTPUT:
+            On success: {"status": "ok", "item_key": "<8-char-key>", "title": "...", "isbn": "..."}
+            On invalid ISBN: {"status": "error", "message": "Invalid ISBN: ..."}
+            On not found: {"status": "error", "message": "ISBN not found: ..."}
+            On API failure: {"status": "error", "message": "OpenLibrary request failed: ..."}
+
+        BEHAVIOR:
+            - Normalizes the ISBN (strips spaces, hyphens, "isbn:" prefix)
+            - Validates ISBN format (10-digit or 13-digit with proper checksum pattern)
+            - Fetches book metadata from openlibrary.org
+            - Resolves author references to full author names via additional API calls
+            - Creates the item as type "book" with publisher, date, and page count
+            - Optionally adds the item to the specified collection
+
+        EXAMPLE:
             >>> zotero_add_by_isbn("9780134685991")
             >>> zotero_add_by_isbn("978-0-13-468599-1", collection_key="ABC12345")
         """
@@ -430,7 +520,7 @@ def register_item_tools(mcp: FastMCP) -> None:
             "numPages": str(data.get("number_of_pages", "")),
         }
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         result = _create_item(zot, template)
         if result["status"] == "error":
             return result
@@ -458,20 +548,48 @@ def register_item_tools(mcp: FastMCP) -> None:
         abstract: str = "",
         date: str = "",
         extra: str = "",
+        *,
+        library_id: str = "",
+        library_type: str = "",
     ) -> dict[str, Any]:
-        """Update metadata for an existing Zotero item.
+        """Update the metadata fields of an existing Zotero library item.
 
-        Args:
-            item_key: The 8-character Zotero item key
-            title: New title (leave empty to keep current)
-            abstract: New abstract (leave empty to keep current)
-            date: New date (leave empty to keep current)
-            extra: New extra field content (leave empty to keep current)
+        PURPOSE:
+            Modifies one or more metadata fields (title, abstract, date, extra) of an
+            existing item identified by its key. Only the fields you provide non-empty
+            values for are updated; omitted fields are left unchanged.
+
+        WHEN TO USE:
+            - User wants to correct or update an item's title, abstract, date, or extra notes
+            - After importing an item, user wants to enrich its metadata
+            - User wants to add custom notes to the "extra" field
+
+        INPUT:
+            item_key (str): The 8-character Zotero item key identifying the item to update.
+            title (str, optional): New title. Leave empty to preserve the current title.
+            abstract (str, optional): New abstract text. Leave empty to preserve current.
+            date (str, optional): New date string. Leave empty to preserve current.
+            extra (str, optional): New content for the "extra" field. Leave empty to preserve current.
+
+        OUTPUT:
+            On success: {"status": "ok", "item_key": "<key>", "updated_fields": ["title", ...], "success": true}
+            On invalid key: {"status": "error", "message": "Invalid item key: ..."}
+
+        BEHAVIOR:
+            - Validates the item key format (8 alphanumeric characters)
+            - Fetches the current item state from Zotero
+            - Only modifies fields for which a non-empty value was provided
+            - Returns the list of field names that were actually updated
+            - Does NOT modify any other fields on the item
+
+        EXAMPLE:
+            >>> zotero_update_item("ABC12345", title="Updated Title")
+            >>> zotero_update_item("ABC12345", abstract="New abstract", date="2024")
         """
         if not is_valid_key(item_key):
             return _err(f"Invalid item key: {item_key}")
 
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
         item = zot.item(item_key)
 
         # Copy to avoid mutating pyzotero's internal dict
@@ -503,13 +621,41 @@ def register_item_tools(mcp: FastMCP) -> None:
         )
 
     @mcp.tool()
-    def zotero_delete_items(item_keys: list[str]) -> dict[str, Any]:
-        """Move items to the Zotero trash.
+    def zotero_delete_items(
+        item_keys: list[str],
+        *,
+        library_id: str = "",
+        library_type: str = "",
+    ) -> dict[str, Any]:
+        """Move one or more Zotero items to the trash.
 
-        Args:
-            item_keys: List of 8-character Zotero item keys to delete
+        PURPOSE:
+            Sends items to the Zotero trash (soft delete). Items are not permanently
+            removed; they can be recovered from the trash within Zotero. Supports
+            batch deletion of multiple items in a single call.
+
+        WHEN TO USE:
+            - User wants to remove items from their library
+            - Cleaning up duplicate or unwanted entries
+            - Batch removal of multiple items at once
+
+        INPUT:
+            item_keys (list[str]): A list of 8-character Zotero item keys to trash.
+
+        OUTPUT:
+            On success: {"status": "ok", "deleted": ["<key1>", "<key2>"], "failed": [], "success": true}
+            On partial failure: {"status": "ok", "deleted": [...], "failed": [{"key": "...", "error": "..."}], "success": false}
+
+        BEHAVIOR:
+            - Processes each item key individually
+            - Items that fail to delete are collected in the "failed" list with error messages
+            - The operation continues even if some items fail (best-effort batch)
+            - Items are moved to trash, not permanently deleted
+
+        EXAMPLE:
+            >>> zotero_delete_items(["ABC12345", "DEF67890"])
         """
-        zot = get_zotero_client()
+        zot = get_zotero_client(library_id=library_id or None, library_type=library_type or None)
 
         def _delete_one(key: str) -> None:
             zot.delete_item(zot.item(key))

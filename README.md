@@ -15,6 +15,25 @@ A clean, one-to-one MCP server for the Zotero API, just the API.
 - **Library management**: stats, trash, groups, tags
 - **Secure by default**: API key stored with `SecretStr`, XML parsing via `defusedxml`
 - **Configuration**: `.env` file support with `ZOTERO_` prefix, `pydantic-settings`
+- **Multi-library support**: Query any group or user library per-call without reconfiguring
+
+## Multi-Library Support
+
+All tools accept optional `library_id` and `library_type` keyword parameters to override the default library configured in your environment. This lets you query multiple Zotero group libraries without restarting the server or changing your `.env` file.
+
+**Example**: Query a group library from any tool:
+
+```
+zotero_search_items(query="machine learning", library_id="<group-id>", library_type="group")
+zotero_get_item("ABC12345", library_id="<group-id>", library_type="group")
+zotero_get_collection_items("XYZ99999", library_id="<group-id>", library_type="group")
+```
+
+- `library_id` — The Zotero library ID (user ID or group ID)
+- `library_type` — Either `"user"` or `"group"`
+- Both default to your configured `ZOTERO_LIBRARY_ID` / `ZOTERO_LIBRARY_TYPE` when omitted
+- Works with all 22 tools — search, items, collections, notes, annotations, and attachments
+- Stateless: each call is independent, no session-level switching needed
 
 ## Quick Start
 
@@ -49,6 +68,8 @@ You'll need a Zotero API key from https://www.zotero.org/settings/keys and your 
 
 ### VS Code / Cline / Claude Desktop
 
+**Local mode** (read-only, no API key):
+
 ```json
 {
   "servers": {
@@ -63,6 +84,27 @@ You'll need a Zotero API key from https://www.zotero.org/settings/keys and your 
   }
 }
 ```
+
+**Web API mode** (full read/write, requires API key):
+
+```json
+{
+  "servers": {
+    "zotero-api": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["zotero-api-mcp", "serve"],
+      "env": {
+        "ZOTERO_API_KEY": "<your-api-key>",
+        "ZOTERO_LIBRARY_ID": "<your-user-id>",
+        "ZOTERO_LIBRARY_TYPE": "user"
+      }
+    }
+  }
+}
+```
+
+Get your API key at https://www.zotero.org/settings/keys and find your user ID there too. Set `ZOTERO_LIBRARY_TYPE` to `"group"` if your default library is a group.
 
 ## Tools
 

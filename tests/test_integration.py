@@ -76,6 +76,7 @@ zotero_create_collection = _mcp.tools["zotero_create_collection"]
 zotero_add_to_collection = _mcp.tools["zotero_add_to_collection"]
 zotero_search_items = _mcp.tools["zotero_search_items"]
 zotero_get_item = _mcp.tools["zotero_get_item"]
+zotero_get_groups = _mcp.tools["zotero_get_groups"]
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────
@@ -191,3 +192,60 @@ def test_add_by_arxiv_duplicate(zot, require_write):
             pass
     finally:
         _cleanup(zot, item_key, "")
+
+
+# ── Multi-library tests ─────────────────────────────────────────────────────
+
+def _discover_group() -> tuple[str, str] | None:
+    """Find a group library with items. Returns (group_id, item_key) or None."""
+    if _is_local_mode():
+        return None
+    try:
+        groups_result = zotero_get_groups()
+    except Exception:
+        return None
+    if groups_result["status"] != "ok":
+        return None
+    for group in groups_result.get("results", []):
+        gid = str(group["id"])
+        if group.get("items_count", 0) == 0:
+            continue
+        try:
+            search = zotero_search_items(query="", library_id=gid, library_type="group")
+        except Exception:
+            continue
+        if search["status"] == "ok" and search["results"]:
+            return gid, search["results"][0]["key"]
+    return None
+
+
+def test_cross_library_query():
+    """Query a group library using library_id override.
+
+    Dynamically discovers a group library the API key has access to.
+    Skips if no groups are available.
+    """
+    discovered = _discover_group()
+    if discovered is None:
+        pytest.skip("No accessible group libraries with items found")
+
+    group_id, _ = discovered
+    result = zotero_search_items(
+        query="",
+        library_id=group_id,
+        library_type="group",
+    )
+    assert result["status"] == "ok"
+    assert isinstance(result["results"], list)
+
+
+def test_cross_library_get_item():
+    """Get a specific item from a group library using library_id override."""
+    discovered = _discover_group()
+    if discovered is None:
+        pytest.skip("No accessible group libraries with items found")
+
+    group_id, item_key = discovered
+    detail = zotero_get_item(item_key, library_id=group_id, library_type="group")
+    assert detail["status"] == "ok"
+    assert detail["item"]["key"] == item_key
