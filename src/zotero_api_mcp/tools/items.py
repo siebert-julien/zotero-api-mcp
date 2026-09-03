@@ -78,7 +78,10 @@ def _crossref_to_zotero(cr: dict) -> dict[str, Any]:
     elif date_parts and date_parts[0]:
         date_str = str(date_parts[0])
 
-    return {
+    container = (
+        cr.get("container-title", [""])[0] if cr.get("container-title") else ""
+    )
+    item = {
         "itemType": item_type,
         "title": cr.get("title", [""])[0] if cr.get("title") else "",
         "creators": creators,
@@ -86,15 +89,19 @@ def _crossref_to_zotero(cr: dict) -> dict[str, Any]:
         "DOI": cr.get("DOI", ""),
         "url": cr.get("URL", ""),
         "date": date_str,
-        "publicationTitle": (
-            cr.get("container-title", [""])[0] if cr.get("container-title") else ""
-        ),
         "volume": cr.get("volume", ""),
         "issue": cr.get("issue", ""),
         "pages": cr.get("page", ""),
         "publisher": cr.get("publisher", ""),
         "ISSN": cr.get("ISSN", [""])[0] if cr.get("ISSN") else "",
     }
+    # Zotero rejects ``publicationTitle`` on conference papers (HTTP 400):
+    # the container title goes into ``proceedingsTitle`` instead.
+    if item_type == ItemType.CONFERENCE_PAPER:
+        item["proceedingsTitle"] = container
+    else:
+        item["publicationTitle"] = container
+    return item
 
 
 def _create_item(zot: zotero_mod.Zotero, template: dict) -> dict:

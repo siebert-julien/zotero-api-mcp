@@ -137,10 +137,13 @@ def test_crossref_to_zotero_conference():
         "title": ["Conf Paper"],
         "created": {"date-parts": [[None]]},
         "author": [],
+        "container-title": ["Proc. of SE 2021"],
     }
     result = _crossref_to_zotero(cr)
     assert result["itemType"] == ItemType.CONFERENCE_PAPER
     assert result["date"] == ""
+    assert result["proceedingsTitle"] == "Proc. of SE 2021"
+    assert "publicationTitle" not in result
 
 
 def test_crossref_to_zotero_missing_fields():
